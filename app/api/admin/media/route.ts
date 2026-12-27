@@ -7,6 +7,7 @@ import {
   mediaJeDostupne,
   uploadMedia,
 } from "@/lib/media";
+import { MAX_MEDIA_B, POVOLENE_MEDIA } from "@/lib/media-typy";
 
 /**
  * Jediná cesta, ktorou sa admin dostane k vlastným médiám.
@@ -15,18 +16,6 @@ import {
  * service role kľúč obchádza RLS, takže zostáva na serveri. Prehliadač pošle
  * súbor sem, kľúč nikdy nevidí.
  */
-
-/** čo bucket pustí — musí sedieť s nastavením bucketu `tv-media` */
-const POVOLENE = [
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-  "image/svg+xml",
-  "video/mp4",
-] as const;
-
-/** 50 MB, rovnako ako limit bucketu */
-const MAX_B = 50 * 1024 * 1024;
 
 const POVOLENE_POPIS = "JPEG, PNG, WebP, SVG a MP4";
 
@@ -72,7 +61,7 @@ export async function POST(req: Request) {
   // Typ aj veľkosť overujeme aj tu, hoci to kontroluje aj bucket. Odpoveď od
   // Storage je anglická a technická; obsluha v reštaurácii potrebuje vedieť,
   // čo má urobiť inak.
-  if (!POVOLENE.includes(file.type as (typeof POVOLENE)[number])) {
+  if (!POVOLENE_MEDIA.includes(file.type)) {
     return NextResponse.json(
       {
         error: `Tento formát sa nahrať nedá. Povolené sú ${POVOLENE_POPIS}.`,
@@ -81,7 +70,7 @@ export async function POST(req: Request) {
     );
   }
 
-  if (file.size > MAX_B) {
+  if (file.size > MAX_MEDIA_B) {
     return NextResponse.json(
       {
         error: `Súbor má ${(file.size / 1024 / 1024).toFixed(1)} MB, maximum je 50 MB.`,

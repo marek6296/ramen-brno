@@ -144,3 +144,17 @@ Poznámky:
 - [x] Vypredané položky (`available: false`) → prečiarknuté + „Vyprodáno / Sold out" (2026-09-03)
 - [ ] Doladiť: denné menu, QR kód na objednávku k stolu
 - [ ] (zámerne neriešené zatiaľ) odolnejšie zaraďovanie podľa názvu; auto-zmenšenie pri pretečení
+
+## Editor TV
+
+`/admin` → **Televízory**. Hlavná TV (`/`) je tam zamknutá; jej súbory stráži
+`tests/produkcia.test.ts`. Ostatné TV sa zakladajú z layoutu a majú adresu
+`/tv/<názov>`.
+
+- Nastavenia menu, orez a strih médií žijú v `screens.items` (jsonb) — žiadna
+  migrácia. Tvar a čistenie: `lib/menu-nastavenia.ts`, `lib/storage/polozka.ts`.
+- `app/board-sirka.*` je kópia hlavnej dosky pre TV z adminu.
+- Náhľad (`/nahlad`) je ten istý prehrávač v skutočnom rozlíšení TV.
+- Súbory sa nahrávajú z prehliadača priamo do Supabase cez podpísanú adresu.
+- `vercel.json` raz denne volá `/api/cron/prebud`, aby bezplatná Supabase
+  nezaspala. Bez databázy TV nabehne z vlastnej zálohy alebo ukáže živé menu.
