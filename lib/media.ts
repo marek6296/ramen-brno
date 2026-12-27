@@ -168,6 +168,41 @@ export async function uploadMedia(
   };
 }
 
+/** podpísaná adresa na priame nahratie z prehliadača + budúci záznam o súbore */
+export async function podpisNahratia(
+  nazov: string,
+  sizeB: number,
+): Promise<{ adresa: string; subor: MediaFile }> {
+  const { url, kluc } = udaje();
+  const cisty = ocistiNazovSuboru(nazov);
+  const res = await fetch(
+    `${url}/storage/v1/object/upload/sign/${BUCKET}/${encodeURIComponent(cisty)}`,
+    {
+      method: "POST",
+      cache: "no-store",
+      headers: {
+        apikey: kluc,
+        Authorization: `Bearer ${kluc}`,
+        "content-type": "application/json",
+      },
+      body: "{}",
+    },
+  );
+  const telo = await odpovedAleboChyba(res, `podpis nahratia ${cisty}`);
+  // Storage vracia cestu bez `/storage/v1`, aj s jednorazovým tokenom.
+  const { url: cesta } = JSON.parse(telo) as { url: string };
+  return {
+    adresa: `${url}/storage/v1${cesta}`,
+    subor: {
+      path: cisty,
+      url: verejnaAdresa(url, cisty),
+      name: cisty,
+      sizeB,
+      kind: druh(cisty),
+    },
+  };
+}
+
 export async function deleteMedia(path: string): Promise<void> {
   const { url, kluc } = udaje();
 

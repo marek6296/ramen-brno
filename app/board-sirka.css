@@ -1,0 +1,1071 @@
+/* Doska NA ŠÍRKU pre TV z adminu.
+
+   KÓPIA `globals.css`, nie nedopatrenie: z toho súboru žije hlavná TV
+   v reštaurácii a nesmie sa zmeniť. Triedy majú prefix `bs-` a veľkosti sa
+   počítajú z plochy dosky (`cqh`), nie z okna — doska tak môže byť aj vedľa
+   videa. Nastavenia z adminu sú v bloku úplne dole. */
+
+.bs-board {
+  --ink: #14110f;
+  --ink-2: #37302a;
+  --ink-3: #6f655d;
+  --accent: #d9741a;      /* tlmenejšia verzia ich #FFA11B, na papieri lepšie sedí */
+  --accent-deep: #a8500c;
+  --paper: #f7f5f0;
+  --rule: #14110f;
+  --ink-rgb: 20, 17, 15;
+  --accent-rgb: 217, 116, 26;
+  --accent-deep-rgb: 168, 80, 12;
+  --box-rgb: 255, 255, 255;
+
+  /* typografická mierka viazaná na výšku obrazovky */
+  --u: 1cqh;
+  --fs-dish: 2.15cqh;
+  --fs-dish-en: 1.42cqh;
+  --fs-desc: 1.62cqh;
+  --fs-desc-en: 1.38cqh;
+  --fs-price: 2.2cqh;
+  --fs-meta: 1.1cqh;
+  --fs-head: 3.4cqh;
+}
+
+/* ---------------- doska ---------------- */
+
+.bs-board {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  color: var(--ink);
+  font-family: Roboto, "Helvetica Neue", Arial, sans-serif;
+  background-color: var(--paper);
+  display: grid;
+  grid-template-rows: auto 1fr;
+  /* ochrana proti vypáleniu OLED/QLED: pomalý drift o ±6 px */
+  animation: bs-drift 240s ease-in-out infinite;
+}
+
+/* ich washi textúra — stlmená na úroveň papiera, aby text ostal čitateľný
+   aj z 3–4 m od 50" obrazovky */
+.bs-board__bg {
+  position: absolute;
+  inset: -2%;
+  background-size: cover;
+  background-position: center;
+  opacity: 0.07;
+  filter: grayscale(1) brightness(1.5) contrast(0.4);
+  pointer-events: none;
+}
+
+@keyframes bs-drift {
+  0%,  100% { transform: translate(0, 0); }
+  25%       { transform: translate(6px, -5px); }
+  50%       { transform: translate(-5px, 5px); }
+  75%       { transform: translate(4px, 4px); }
+}
+
+/* jemné papierové zrno navrch pozadia */
+.bs-board::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: radial-gradient(rgba(var(--ink-rgb), 0.035) 1px, transparent 1px);
+  background-size: 3px 3px;
+  mix-blend-mode: multiply;
+}
+
+/* ---------------- hlavička ---------------- */
+
+.bs-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 1.6cqh 3cqh 1.4cqh;
+  border-bottom: 0.28cqh solid var(--rule);
+  position: relative;
+  z-index: 2;
+}
+
+.bs-brand { display: flex; align-items: center; gap: 1.6cqh; }
+
+/* logo má v sebe vlastný čierny kruh (rohy priehľadné) -> ide priamo na papier,
+   žiadna podložka ani filter netreba */
+.bs-brandmark {
+  position: relative;
+  display: inline-block;
+  line-height: 0;
+}
+
+.bs-brand .bs-logo {
+  height: 11cqh;
+  width: auto;
+  display: block;
+  /* jemné „dýchanie" – nepostrehnuteľné, len aby logo žilo (transform = GPU) */
+  transform-origin: center;
+  animation: bs-logo-breathe 7s ease-in-out infinite;
+  will-change: transform;
+}
+
+/* odlesk: bright pruh, ktorý sa prešmykne cez logo a väčšinu cyklu odpočíva.
+   Maskou orezaný presne na tvar loga (kruh + prasa) -> nesvieti mimo neho. */
+.bs-gleam {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  -webkit-mask: url(/logo.png) center / contain no-repeat;
+          mask: url(/logo.png) center / contain no-repeat;
+}
+.bs-gleam::before {
+  content: "";
+  position: absolute;
+  top: -25%;
+  bottom: -25%;
+  left: 0;
+  width: 45%;
+  background: linear-gradient(
+    100deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.55) 50%,
+    transparent 100%
+  );
+  /* pohyb aj miznutie len cez transform+opacity = kompozitor, bez repaintov */
+  transform: translateX(-160%) skewX(-14deg);
+  animation: bs-logo-gleam 6s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes bs-logo-breathe {
+  0%, 100% { transform: scale(1); }
+  50%      { transform: scale(1.025); }
+}
+
+/* celý prechod trvá ~1,4 s, zvyšok 6 s cyklu logo odpočíva */
+@keyframes bs-logo-gleam {
+  0%   { transform: translateX(-160%) skewX(-14deg); opacity: 0; }
+  4%   { opacity: 1; }
+  20%  { transform: translateX(320%) skewX(-14deg); opacity: 1; }
+  24%  { transform: translateX(320%) skewX(-14deg); opacity: 0; }
+  100% { transform: translateX(320%) skewX(-14deg); opacity: 0; }
+}
+
+/* rešpektuj používateľské „obmedziť pohyb" (na TV sa väčšinou neuplatní) */
+@media (prefers-reduced-motion: reduce) {
+  .bs-brand .bs-logo, .bs-gleam::before { animation: none; }
+}
+
+.bs-kana { font-family: "Noto Sans JP", sans-serif; }
+
+.bs-brand .bs-kana {
+  font-size: 1.5cqh;
+  letter-spacing: 0.5em;
+  color: var(--accent-deep);
+  transform: translateY(-0.2cqh);
+}
+
+.bs-brand .bs-sub {
+  font-size: 1.15cqh;
+  letter-spacing: 0.34em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+/* MENU – absolútne na stred hlavičky, nezávisle od šírky loga/hodín */
+.bs-menu-title {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  font-family: "Roboto Condensed", Roboto, Arial, sans-serif;
+  font-weight: 700;
+  font-size: 3.4cqh;
+  letter-spacing: 0.4em;
+  /* letter-spacing odsadí aj vpravo -> vizuálne dorovnáme zľava */
+  text-indent: 0.4em;
+  color: var(--ink);
+  display: flex;
+  align-items: baseline;
+  gap: 0.6cqh;
+  white-space: nowrap;
+}
+.bs-menu-title .bs-kana {
+  font-size: 1.3cqh;
+  letter-spacing: 0.35em;
+  color: var(--accent-deep);
+}
+
+.bs-top-right {
+  display: flex;
+  align-items: center;
+  gap: 2.2cqh;
+  font-size: 1.2cqh;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+
+.bs-status { display: flex; align-items: center; gap: 0.7cqh; }
+
+.bs-clock {
+  font-family: "Roboto Condensed", Roboto, Arial, sans-serif;
+  font-size: 2.4cqh;
+  letter-spacing: 0.08em;
+  color: var(--ink);
+}
+
+/* ---------------- stĺpce ---------------- */
+
+.bs-cols {
+  display: grid;
+  grid-template-columns: 0.82fr 2.9fr 0.82fr;
+  position: relative;
+  z-index: 2;
+  min-height: 0;
+}
+
+.bs-col {
+  padding: 2cqh 2.2cqh 1.6cqh;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1.4cqh;
+  position: relative;
+  animation: bs-fadein 900ms both;
+}
+.bs-col + .bs-col { border-left: 0.28cqh solid var(--rule); }
+/* poistka: nič nikdy nevytečie cez pätičku */
+.bs-col { overflow: hidden; }
+.bs-col:nth-child(1) { animation-delay: 0ms; }
+.bs-col:nth-child(2) { animation-delay: 120ms; }
+.bs-col:nth-child(3) { animation-delay: 240ms; }
+.bs-col:nth-child(4) { animation-delay: 360ms; }
+
+@keyframes bs-fadein {
+  from { opacity: 0; transform: translateY(0.8cqh); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* nadpis sekcie */
+.bs-sec {
+  display: flex;
+  align-items: baseline;
+  gap: 1cqh;
+  padding-bottom: 0.7cqh;
+  border-bottom: 0.16cqh solid var(--ink);
+}
+.bs-sec h2 {
+  font-family: "Roboto Condensed", Roboto, Arial, sans-serif;
+  font-size: var(--fs-head);
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  line-height: 1;
+}
+.bs-sec .bs-kana {
+  font-size: 1.3cqh;
+  letter-spacing: 0.35em;
+  color: var(--accent-deep);
+}
+.bs-sec .bs-en {
+  margin-left: auto;
+  font-size: 1.1cqh;
+  letter-spacing: 0.28em;
+  /* žiadne uppercase: text píše klient v ChoiceQR, ide o ňom presne tak, ako ho napísal */
+  color: var(--ink-3);
+}
+
+.bs-list { display: flex; flex-direction: column; gap: 1.5cqh; flex: 1 1 auto; min-height: 0; }
+.bs-extras, .bs-sec { flex: 0 0 auto; }
+.bs-list.bs-tight { gap: 0.95cqh; justify-content: space-between; }
+.bs-list.bs-tight .bs-desc    { margin-top: 0.4cqh; line-height: 1.36; }
+.bs-list.bs-tight .bs-desc-en { font-size: var(--desc-en, 1.08cqh); line-height: 1.32; }
+.bs-list.bs-tight .bs-meta    { margin-top: 0.4cqh; }
+
+/* ---------------- položka ---------------- */
+
+.bs-dish { display: grid; grid-template-columns: 1fr auto; column-gap: 1.2cqh; }
+
+.bs-dish .bs-name {
+  grid-column: 1;
+  font-family: "Roboto Condensed", Roboto, Arial, sans-serif;
+  font-size: var(--fs-dish);
+  font-weight: 700;
+  line-height: 1.12;
+  letter-spacing: 0.01em;
+}
+
+.bs-dish .bs-price {
+  grid-column: 2;
+  grid-row: 1;
+  font-family: "Roboto Condensed", Roboto, Arial, sans-serif;
+  font-size: var(--fs-price);
+  font-weight: 700;
+  color: var(--accent-deep);
+  white-space: nowrap;
+  align-self: start;
+}
+.bs-dish .bs-price small { font-size: 0.55em; letter-spacing: 0.06em; margin-left: 0.25em; }
+
+.bs-dish .bs-name-en {
+  grid-column: 1 / -1;
+  font-size: var(--fs-dish-en);
+  letter-spacing: 0.24em;
+  /* žiadne uppercase: text píše klient v ChoiceQR, ide o ňom presne tak, ako ho napísal */
+  color: var(--ink-3);
+  margin-top: 0.25cqh;
+}
+
+.bs-dish .bs-desc {
+  grid-column: 1 / -1;
+  font-size: var(--fs-desc);
+  line-height: 1.45;
+  color: var(--ink-2);
+  margin-top: 0.55cqh;
+}
+
+.bs-dish .bs-desc-en {
+  grid-column: 1 / -1;
+  font-size: var(--fs-desc-en);
+  line-height: 1.4;
+  color: var(--ink-3);
+  font-style: italic;
+  margin-top: 0.2cqh;
+}
+
+.bs-dish .bs-meta {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.9cqh;
+  margin-top: 0.55cqh;
+  font-size: var(--fs-meta);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+/* Štítky v ramenoch sa nesmú zalomiť do druhého riadka — jedlo by narástlo
+   a tlačilo to pod sebou. Keď ich klient pridá viac, `--tag-fit` ich úmerne
+   zmenší; hodnotu nastavuje board.tsx podľa nameranej šírky.
+   V krajných stĺpcoch (chuťovky, dezerty) sa zalamovať smú — tam je na to
+   miesto a klient to tak chce. */
+.bs-list.bs-twocol .bs-dish .bs-meta:not(.bs-meta--alg) { flex-wrap: nowrap; }
+.bs-list.bs-twocol .bs-meta { gap: calc(0.9cqh * var(--tag-fit, 1)); }
+.bs-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(0.35cqh * var(--tag-fit, 1));
+  padding: calc(0.25cqh * var(--tag-fit, 1)) calc(0.7cqh * var(--tag-fit, 1));
+  border: 0.12cqh solid currentColor;
+  border-radius: 0.3cqh;
+  font-size: calc(0.92cqh * var(--tag-fit, 1));
+  letter-spacing: calc(0.16em * var(--tag-fit, 1));
+  white-space: nowrap;
+  flex: none;
+}
+.bs-tag__en { opacity: 0.6; }
+.bs-tag.bs-veg  { color: #3f6b34; }
+.bs-tag.bs-gf   { color: #2f6470; }   /* bezlepkové – iná farba než vegetariánske, nech sa nepletú */
+.bs-tag.bs-hot  { color: #b23b18; }
+.bs-tag.bs-alc  { color: #6a4a86; }
+.bs-tag.bs-own  { color: var(--ink-2); }  /* vlastná značka klienta z ChoiceQR */
+.bs-tag.bs-new  { color: var(--accent-deep); border-color: var(--accent-deep); }
+.bs-tag.bs-rec  { color: var(--ink); background: rgba(var(--accent-rgb), 0.16); border-color: transparent; }
+
+/* Stupeň pálivosti sa dá odlíšiť aj bez čítania: 1 bodka = středně, 2 = pikantní. */
+.bs-tag.bs-hot::before {
+  content: "";
+  flex: none;
+  width: 0.42cqh;
+  height: 0.42cqh;
+  border-radius: 50%;
+  background: currentColor;
+}
+.bs-tag.bs-hot--mid  { color: #c2701f; }
+.bs-tag.bs-hot--full::before { box-shadow: 0.62cqh 0 0 currentColor; margin-right: 0.62cqh; }
+.bs-tag.bs-hot--max  { color: #8f2a10; }
+.bs-tag.bs-hot--max::before {
+  box-shadow: 0.62cqh 0 0 currentColor, 1.24cqh 0 0 currentColor;
+  margin-right: 1.24cqh;
+}
+
+/* ---------------- prídavky ---------------- */
+
+.bs-extras {
+  border: 0.22cqh solid var(--rule);
+  padding: 1.1cqh 1.3cqh 1.2cqh;
+  background: rgba(var(--box-rgb), 0.42);
+}
+.bs-extras h3 {
+  font-family: "Roboto Condensed", Roboto, Arial, sans-serif;
+  font-size: 1.7cqh;
+  letter-spacing: 0.14em;
+  margin-bottom: 0.15cqh;
+}
+.bs-extras .bs-en-h {
+  font-size: 0.95cqh;
+  letter-spacing: 0.26em;
+  /* žiadne uppercase: text píše klient v ChoiceQR, ide o ňom presne tak, ako ho napísal */
+  color: var(--ink-3);
+  margin-bottom: 0.9cqh;
+}
+.bs-extras ul {
+  list-style: none;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.32cqh;
+}
+.bs-extras li {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5cqh;
+  font-size: 1.2cqh;
+  color: var(--ink-2);
+}
+.bs-extras li .bs-leader {
+  flex: 1;
+  border-bottom: 0.1cqh dotted rgba(var(--ink-rgb), 0.3);
+  transform: translateY(-0.3cqh);
+}
+.bs-extras li .bs-p { color: var(--accent-deep); font-weight: 700; white-space: nowrap; }
+
+/* ---------------- vypredané položky ---------------- */
+
+/* jedlo: stlmené + názov a cena prečiarknuté */
+.bs-dish.bs-out { opacity: 0.42; }
+.bs-dish.bs-out .bs-name,
+.bs-dish.bs-out .bs-price { text-decoration: line-through; text-decoration-thickness: 0.12cqh; }
+
+/* ================= úpravy podľa pripomienok klienta ================= */
+
+/* Popis = zoznam ingrediencií. Každý kus je vlastný blok s nowrap, takže sa
+   riadok láme LEN na čiarke a slovné spojenie („čajové vejce") sa nerozdelí. */
+.bs-ing {
+  display: inline-block;
+  white-space: nowrap;
+  margin-right: 0.32em;
+}
+
+/* max 3 riadky popisu (klient), zvyšok sa orežie */
+.bs-desc {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* anglický preklad zviditeľniť — väčší a tmavší, max 2 riadky */
+.bs-desc-en {
+  color: var(--ink-2);
+  opacity: 0.85;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.bs-dish .bs-name-en {
+  color: var(--ink-2);
+  font-weight: 500;
+  opacity: 0.9;
+}
+
+/* PŘÍDAVKY v pravom stĺpci: jednostĺpcový zoznam, drží sa spodku */
+.bs-extras ul { grid-template-columns: 1fr; }
+
+/* úzke krajné stĺpce (chuťovky, dezert) — kompaktnejšia sadzba, nech sa zmestia */
+.bs-col--narrow .bs-list { gap: 1.05cqh; }
+.bs-col--narrow .bs-desc    { font-size: 1.42cqh; -webkit-line-clamp: 2; }
+.bs-col--narrow .bs-desc-en { font-size: 1.2cqh;  -webkit-line-clamp: 2; }
+.bs-col--narrow .bs-dish .bs-name    { font-size: 1.95cqh; }
+.bs-col--narrow .bs-dish .bs-price   { font-size: 1.95cqh; }
+.bs-col--narrow .bs-dish .bs-name-en { font-size: 1.2cqh; }
+.bs-col--narrow .bs-meta { gap: 0.55cqh; margin-top: 0.35cqh; }
+.bs-col--narrow .bs-tag  { font-size: 0.82cqh; padding: 0.18cqh 0.5cqh; }
+.bs-col--narrow .bs-tag.bs-hot::before { width: 0.36cqh; height: 0.36cqh; }
+.bs-col--narrow .bs-tag.bs-hot--full::before { box-shadow: 0.52cqh 0 0 currentColor; margin-right: 0.52cqh; }
+.bs-col--narrow .bs-tag.bs-hot--max::before {
+  box-shadow: 0.52cqh 0 0 currentColor, 1.04cqh 0 0 currentColor;
+  margin-right: 1.04cqh;
+}
+
+/* druhý nadpis v úzkom stĺpci (DĚTSKÉ JÍDLO pod dezertom) */
+.bs-sec--sub { margin-top: 0.6cqh; }
+.bs-col--narrow .bs-sec h2 { font-size: 2.3cqh; }
+.bs-col--narrow .bs-sec--sub h2 { font-size: 2.1cqh; }
+/* dlhé názvy kategórií (napr. DĚTSKÉ JÍDLO) sa v úzkom stĺpci nesmú lámať */
+.bs-col--narrow .bs-sec { flex-wrap: nowrap; }
+.bs-col--narrow .bs-sec h2 { white-space: nowrap; }
+.bs-col--narrow .bs-sec .bs-en { font-size: 0.92cqh; letter-spacing: 0.18em; }
+.bs-col--narrow .bs-sec .bs-kana { font-size: 1.1cqh; letter-spacing: 0.2em; }
+
+/* ---- zarovnanie nadpisov sekcií naprieč stĺpcami ----
+   Prvý nadpis v každom stĺpci musí mať rovnakú výšku, inak je čiara pod ním
+   v každom stĺpci inde. Text sadá na spodok, hneď nad čiaru. */
+.bs-col > .bs-sec:first-child {
+  min-height: 5.6cqh;
+  align-items: flex-end;
+}
+/* ozdoby sa nikdy nesmú lámať do druhého riadku — to práve tlačilo čiaru nižšie */
+.bs-sec .bs-kana,
+.bs-sec .bs-en { white-space: nowrap; }
+/* v úzkom stĺpci sa kana + dlhý preklad vedľa seba nezmestia; preklad je
+   dôležitejší (klient ho chcel zviditeľniť), tak ustúpi dekoratívna kana */
+.bs-col--narrow .bs-sec .bs-kana { display: none; }
+
+/* ---- stredný blok: jeden nadpis, obsah v dvoch podstĺpcoch ---- */
+
+/* nadpis RAMEN vycentrovaný nad celou šírkou */
+.bs-sec--center { justify-content: center; }
+.bs-sec--center h2 { text-align: center; }
+
+/* CSS stĺpce = text tečie zhora nadol vľavo a pokračuje vpravo,
+   takže poradie jedál z ChoiceQR ostáva zachované a stĺpce sa vyvážia samy */
+.bs-list.bs-twocol {
+  display: block;
+  column-count: 2;
+  column-gap: 3.4cqh;
+  column-rule: 0.14cqh solid rgba(var(--ink-rgb), 0.22);
+}
+/* položka sa nikdy nesmie rozpoliť medzi podstĺpce */
+.bs-list.bs-twocol .bs-dish {
+  break-inside: avoid;
+  -webkit-column-break-inside: avoid;
+  page-break-inside: avoid;
+  margin-bottom: 1.9cqh;
+}
+.bs-list.bs-twocol .bs-dish:last-child { margin-bottom: 0; }
+
+/* PŘÍDAVKY rozdelené podľa skupín z ChoiceQR (NUDLE / EXTRAS / …) */
+.bs-extras__group + .bs-extras__group { margin-top: 0.9cqh; }
+.bs-extras__label {
+  display: flex;
+  align-items: center;
+  gap: 0.6cqh;
+  font-size: 0.92cqh;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  /* žiadne uppercase: text píše klient v ChoiceQR, ide o ňom presne tak, ako ho napísal */
+  color: var(--accent-deep);
+  margin-bottom: 0.35cqh;
+  padding-bottom: 0.25cqh;
+  border-bottom: 0.1cqh solid rgba(var(--accent-deep-rgb), 0.28);
+}
+.bs-extras__label span {
+  font-weight: 400;
+  color: var(--ink-3);
+  letter-spacing: 0.14em;
+}
+
+/* obal pre voľby + prídavky — drží ich pri spodku pravého stĺpca */
+.bs-addons {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1cqh;
+}
+.bs-addons .bs-extras { margin-top: 0; }
+
+/* položka, ktorá je v cene (0 Kč) — tlmenejšia, nie oranžová cena */
+.bs-p--incl {
+  color: var(--ink-3);
+  font-weight: 400;
+  font-style: italic;
+}
+
+/* ================= fotky jedál ================= */
+/*
+   Náhľad je štvorec vľavo, text tečie vedľa neho. Obrázok je zámerne NIŽŠÍ
+   než textový blok a `align-self: start`, takže položke nepridá výšku —
+   len zaplní miesto, ktoré aj tak ostávalo prázdne.
+*/
+.bs-dish.bs-has-photo {
+  grid-template-columns: var(--thumb) 1fr auto;
+  column-gap: 1.3cqh;
+}
+.bs-dish.bs-has-photo .bs-photo {
+  grid-column: 1;
+  grid-row: 1 / span 5;
+  align-self: start;
+  width: var(--thumb);
+  height: var(--thumb);
+  object-fit: cover;
+  border-radius: 0.5cqh;
+  border: 0.12cqh solid rgba(var(--ink-rgb), 0.22);
+  background: rgba(var(--ink-rgb), 0.05);
+  filter: saturate(1.02) contrast(1.02);
+}
+.bs-dish.bs-has-photo .bs-name    { grid-column: 2; }
+.bs-dish.bs-has-photo .bs-price   { grid-column: 3; grid-row: 1; }
+.bs-dish.bs-has-photo .bs-name-en,
+.bs-dish.bs-has-photo .bs-desc,
+.bs-dish.bs-has-photo .bs-desc-en,
+.bs-dish.bs-has-photo .bs-meta,
+.bs-dish.bs-has-photo .bs-meta--alg { grid-column: 2 / -1; }
+
+/* veľkosť náhľadu podľa stĺpca */
+.bs-cols { --thumb: 9.2cqh; }          /* stredný široký blok */
+.bs-col--narrow { --thumb: 6.6cqh; }   /* úzke krajné stĺpce */
+
+/* vypredané jedlo má aj fotku stlmenú */
+.bs-dish.bs-out .bs-photo { filter: grayscale(1) opacity(0.55); }
+
+/* Naplniť ĽAVÝ podstĺpec zhora nadol a až potom pokračovať v pravom
+   (`balance` by ich vyrovnával na rovnakú výšku a pri tesnom mieste
+   vytlačil poslednú položku do neviditeľného tretieho stĺpca). */
+.bs-list.bs-twocol {
+  column-fill: auto;
+  height: 100%;
+}
+
+/* doladenie po pridaní fotiek — všetkých 8 ramenov sa musí zmestiť do 2 podstĺpcov */
+.bs-cols { --thumb: 7.2cqh; }
+.bs-col--narrow { --thumb: 6.2cqh; }
+.bs-list.bs-twocol .bs-dish { margin-bottom: 1.35cqh; }
+.bs-list.bs-twocol .bs-desc-en { -webkit-line-clamp: 1; }
+
+/* OPRAVA: `nowrap` spôsoboval, že dlhá fráza sa v úzkom stĺpci nemala kam
+   zalomiť a orezala sa uprostred slova. `normal` na inline-blocku drží frázu
+   pohromade, kým sa zmestí na riadok, a zalomí ju až keď je širšia než celý
+   stĺpec — čo je vždy lepšie než odseknuté slovo. */
+.bs-ing { white-space: normal; }
+
+/* anglický popis späť na 2 riadky — orezaný preklad je horší než tesnejšia sadzba */
+.bs-list.bs-twocol .bs-desc-en { -webkit-line-clamp: 2; }
+
+/* Anglický popis ramenov sa smie lámať aj vnútri frázy. Pri celých frázach
+   ostávali konce riadkov ragged a text sa do dvoch riadkov zmestil len pri
+   drobnom písme; takto sa dá to isté napísať o poznanie väčším. Český popis
+   nad ním si celé frázy drží ďalej — tam na tom záleží viac. */
+.bs-list.bs-twocol .bs-desc-en .bs-ing { display: inline; white-space: normal; }
+.bs-list.bs-twocol .bs-dish { margin-bottom: 1.15cqh; }
+.bs-cols { --thumb: 6.4cqh; }
+.bs-col--narrow { --thumb: 5.4cqh; }
+
+/* ---- kompaktnejšia hlavička a riadok s nadpismi ----
+   Zisk výšky ide celý jedlám pod nimi. */
+.bs-top { padding: 1cqh 3cqh 0.9cqh; }
+.bs-brand .bs-logo { height: 9.2cqh; }
+.bs-menu-title { font-size: 3cqh; }
+
+.bs-col { padding: 1.3cqh 2.2cqh 1.3cqh; gap: 1cqh; }
+.bs-col > .bs-sec:first-child { min-height: 4.1cqh; }
+.bs-sec { padding-bottom: 0.5cqh; }
+.bs-sec h2 { font-size: 3cqh; }
+.bs-col--narrow .bs-sec h2 { font-size: 2.15cqh; }
+.bs-col--narrow .bs-sec--sub h2 { font-size: 2cqh; }
+.bs-sec--sub { margin-top: 0.3cqh; }
+
+/* posledné doladenie: aj najdlhšie popisy sa musia vojsť do 3 riadkov bez „…" */
+.bs-cols { --thumb: 5.8cqh; }
+.bs-col--narrow { --thumb: 4.9cqh; }
+.bs-col--narrow .bs-desc { font-size: 1.36cqh; }
+
+/* V úzkych stĺpcoch je voľná výška, tak nech sa popis radšej celý zmestí,
+   než by sa mal odseknúť. V strednom bloku ostávajú 3 riadky (je tam tesno). */
+.bs-col--narrow .bs-desc { -webkit-line-clamp: 4; }
+
+/* anglický názov prídavku na vlastnom riadku pod českým
+   (cena aj bodkovaná linka tak ostávajú zarovnané na prvom riadku) */
+.bs-extras li { flex-wrap: wrap; row-gap: 0; }
+.bs-extras .bs-it-en {
+  flex: 0 0 100%;
+  font-size: 0.88cqh;
+  letter-spacing: 0.14em;
+  /* žiadne uppercase: text píše klient v ChoiceQR, ide o ňom presne tak, ako ho napísal */
+  color: var(--ink-3);
+  line-height: 1.25;
+  margin-bottom: 0.28cqh;
+}
+.bs-extras ul { gap: 0.2cqh; }
+
+/* „v ceně / included" — anglický ekvivalent pod cenu, zarovnaný vpravo */
+.bs-p--incl {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: baseline;
+  gap: 0.3cqh;
+  white-space: nowrap;
+}
+.bs-p-en {
+  font-size: 0.78cqh;
+  font-style: normal;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+
+/* ---- stredný blok ako MRIEŽKA (nahrádza CSS stĺpce) ----
+   CSS stĺpce pakovali položky tesne za seba, takže ľavá polovica končila
+   vysoko a vpravo ostávalo prázdno. Mriežka dá každej položke rovnako vysoký
+   slot, riadky lícujú naprieč oboma polovicami a obsah vyplní celú výšku. */
+.bs-list.bs-twocol {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+
+  /* Slot má PEVNÚ výšku odvodenú od plného stavu (8 ramenov = 4 riadky),
+     nie 1fr z dostupnej výšky. Keď klient jedno jedlo vypne, zvyšné ostanú
+     presne tam, kde boli, a prázdne miesto zostane dole — nič sa neroztiahne.
+     `--slot-rows` posiela board.tsx; nikdy neklesne pod 4, takže pri 6 alebo 7
+     ramenoch je slot rovnako vysoký ako pri ôsmich. `minmax(…, auto)` je
+     poistka: keby bola položka výnimočne vysoká, riadok jej ustúpi namiesto
+     toho, aby ju orezal. */
+  --row-gap: 1.2cqh;
+  --slot: calc(
+    (100% - (var(--slot-rows, 4) - 1) * var(--row-gap)) / var(--slot-rows, 4)
+  );
+  grid-template-rows: repeat(var(--rows, 4), minmax(var(--slot), auto));
+  align-content: start;        /* voľné miesto zostáva dole, nie rozhádzané */
+
+  grid-auto-flow: column;      /* najprv dole vľavo, potom vpravo */
+  column-gap: 3.4cqh;
+  row-gap: var(--row-gap);
+  height: 100%;
+  align-items: start;
+
+  /* Zvislá deliaca linka presne v strede medzi polovicami. Siaha len po
+     posledný riadok — keď klient jedlá vypne a dole ostane voľné miesto,
+     čiara nesmie visieť do prázdna. */
+  background-image: linear-gradient(
+    to right,
+    transparent calc(50% - 0.07cqh),
+    rgba(var(--ink-rgb), 0.22) calc(50% - 0.07cqh),
+    rgba(var(--ink-rgb), 0.22) calc(50% + 0.07cqh),
+    transparent calc(50% + 0.07cqh)
+  );
+  background-repeat: no-repeat;
+  background-size: 100%
+    calc(var(--rows, 4) * var(--slot) + (var(--rows, 4) - 1) * var(--row-gap));
+
+  /* vlastnosti CSS stĺpcov už neplatia */
+  column-count: auto;
+  column-rule: none;
+  column-fill: balance;
+}
+.bs-list.bs-twocol .bs-dish { margin-bottom: 0; }
+
+/* POISTKA nad rámec dohodnutých 8 ramenov.
+   Keby ich klient v ChoiceQR pridal viac, slot sa stenčí a jedlá by sa
+   prekrývali. Radšej skrátime popisy a zmenšíme fotku, než by mala doska
+   praskať alebo — čo je najhoršie — poslednú položku neviditeľne odrezať.
+   Triedu `dense` nasadzuje board.tsx, keď treba viac než 4 riadky. */
+.bs-list.bs-twocol.bs-dense { --thumb: 4.6cqh; }
+.bs-list.bs-twocol.bs-dense .bs-desc    { -webkit-line-clamp: 2; }
+.bs-list.bs-twocol.bs-dense .bs-desc-en { -webkit-line-clamp: 1; }
+.bs-list.bs-twocol.bs-dense .bs-dish .bs-name    { font-size: 2.05cqh; }
+.bs-list.bs-twocol.bs-dense .bs-dish .bs-price   { font-size: 2.05cqh; }
+.bs-list.bs-twocol.bs-dense .bs-dish .bs-name-en { font-size: 1.25cqh; }
+.bs-list.bs-twocol.bs-dense .bs-meta { margin-top: 0.2cqh; gap: calc(0.45cqh * var(--tag-fit, 1)); }
+.bs-list.bs-twocol.bs-dense .bs-tag {
+  font-size: calc(0.8cqh * var(--tag-fit, 1));
+  padding: calc(0.12cqh * var(--tag-fit, 1)) calc(0.45cqh * var(--tag-fit, 1));
+}
+.bs-list.bs-twocol.bs-dense .bs-desc { font-size: 1.55cqh; }
+
+/* ---- „incl." presunuté pod cenu, na koniec anglického riadku ---- */
+.bs-extras .bs-it-en {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1cqh;
+}
+.bs-it-en__incl {
+  font-size: 0.85cqh;
+  font-style: italic;
+  letter-spacing: 0.06em;
+  text-transform: none;
+  color: var(--accent-deep);
+  opacity: 0.75;
+  white-space: nowrap;
+}
+.bs-p--incl { display: inline; white-space: nowrap; }
+
+/* ---- box s POVINNOU VOĽBOU (nudle) — odlíšený od prídavkov ----
+   Prídavky sú ohraničený rámik; voľba je plná teplá plocha s akcentovým
+   pruhom vľavo, aby bolo na prvý pohľad jasné, že ide o iný typ sekcie. */
+.bs-extras--choice {
+  border: none;
+  border-left: 0.5cqh solid var(--accent-deep);
+  border-radius: 0 0.7cqh 0.7cqh 0;
+  background:
+    linear-gradient(180deg, rgba(var(--accent-rgb), 0.13), rgba(var(--accent-rgb), 0.06));
+  box-shadow: inset 0 0 0 0.1cqh rgba(var(--accent-deep-rgb), 0.18);
+  padding: 1.2cqh 1.4cqh 1.3cqh;
+}
+.bs-extras--choice h3 { color: var(--accent-deep); }
+.bs-extras--choice .bs-en-h { color: rgba(var(--accent-deep-rgb), 0.7); }
+.bs-extras--choice .bs-leader { border-bottom-color: rgba(var(--accent-deep-rgb), 0.35); }
+
+/* MENU výraznejšie. Výšku hlavičky určuje logo (9.2vh), takže dovtedy
+   sa dá text zväčšovať bez toho, aby hlavička narástla. */
+.bs-menu-title { font-size: 5cqh; letter-spacing: 0.3em; }
+.bs-menu-title .bs-kana { font-size: 1.5cqh; }
+
+
+/* ---- úzke stĺpce: fotka ostáva VEDĽA textu, miesto pre názov získame inde ----
+   Názvy sa lámali do dvoch riadkov. Šírku stĺpca zväčšiť nejde (stredný blok
+   má rezervu len ~14 px), tak uberáme z odsadenia, medzery a veľkosti fotky. */
+.bs-col--narrow { padding-left: 1.5cqh; padding-right: 1.5cqh; --thumb: 4.2cqh; }
+.bs-col--narrow .bs-dish.bs-has-photo { column-gap: 1cqh; }
+.bs-col--narrow .bs-dish .bs-name { font-size: 1.8cqh; line-height: 1.15; }
+.bs-col--narrow .bs-dish .bs-price { font-size: 1.8cqh; }
+
+/* prvý stĺpec má len pár položiek a dosť voľnej výšky — rozprestrieme ich,
+   aby nepôsobil natlačene hore a prázdno dole */
+.bs-col--narrow:first-child .bs-list { flex: 1 1 auto; justify-content: flex-start; }
+/* kategórie v úzkych stĺpcoch inak nerastú (aby sa boxy dole zmestili) */
+.bs-col--narrow .bs-list { flex: 0 0 auto; }
+.bs-col--narrow:first-child .bs-list { flex: 1 1 auto; justify-content: flex-start; }
+
+/* Položky idú pekne pod seba s rovnakým rozostupom; voľné miesto ostáva DOLE
+   ako rezerva, keď klient pridá ďalšie jedlá. */
+.bs-col--narrow:first-child .bs-list { justify-content: flex-start; gap: 1.5cqh; }
+
+/* alergény: vždy samostatný riadok pod štítkami */
+.bs-meta--alg { margin-top: 0.3cqh; }
+
+/* Počet riadkov popisu v krajných stĺpcoch riadi FitColumn — keď sa položky
+   nezmestia, radšej skráti popis, než by mal text spadnúť pod čitateľnú
+   veľkosť alebo by sa posledná položka odrezala. */
+.bs-col--narrow .bs-desc    { -webkit-line-clamp: var(--cz-lines, 4); }
+.bs-col--narrow .bs-desc-en { -webkit-line-clamp: var(--en-lines, 2); }
+
+/* ---- mierka stredného bloku (`--fit`) ----
+   Keď niektorý ramen prerastie svoj slot (napr. dlhý názov na dva riadky),
+   board.tsx najprv po krokoch zmenší písmo a popisy nechá CELÉ. Hustá sadzba
+   (`dense`) so skrátenými popismi príde na rad až pod hranicou MIN_FIT.
+   Anglický popis sa tu neškáluje — ten má vlastné meranie a spodok 1vh. */
+.bs-list.bs-twocol:not(.bs-dense) .bs-dish .bs-name    { font-size: calc(var(--fs-dish) * var(--fit, 1)); }
+.bs-list.bs-twocol:not(.bs-dense) .bs-dish .bs-price   { font-size: calc(var(--fs-price) * var(--fit, 1)); }
+.bs-list.bs-twocol:not(.bs-dense) .bs-dish .bs-name-en { font-size: calc(var(--fs-dish-en) * var(--fit, 1)); }
+.bs-list.bs-twocol:not(.bs-dense) .bs-dish .bs-desc    { font-size: calc(var(--fs-desc) * var(--fit, 1)); }
+
+/* ---- viac miesta pre popisy ramenov ----
+   Klient rozšíril menu (Katsu kari má 13 surovín, Classic dlhý názov) a pri
+   pôvodnom rozložení sa popisy v plnej veľkosti nezmestili. Miesto berieme
+   tam, kde ho je nazvyš, nie z veľkosti písma:
+   - krajné stĺpce sú poloprázdne -> stredný blok je širší,
+   - menšia medzera medzi polovicami a o kúsok menšia fotka -> širší text,
+   - anglický názov má užší rozpal písmen, takže dlhý preklad ostane
+     na jednom riadku. */
+.bs-cols { grid-template-columns: 0.75fr 3fr 0.75fr; }
+.bs-list.bs-twocol { column-gap: 2.4cqh; }
+.bs-list.bs-twocol:not(.bs-dense) { --thumb: 5.2cqh; }
+.bs-list.bs-twocol .bs-dish .bs-name-en { letter-spacing: 0.14em; }
+
+/* Popis smie mať riadok navyše (CZ 4, EN 3) — vysoké jedlo si ho vezme
+   z riadkov, ktoré majú rezervu. Celý popis je dôležitejší než to, aby
+   všetky jedlá mali rovnako veľa riadkov. */
+.bs-list.bs-twocol:not(.bs-dense) .bs-desc    { -webkit-line-clamp: 4; }
+.bs-list.bs-twocol:not(.bs-dense) .bs-desc-en { -webkit-line-clamp: 3; }
+
+/* Riadky mriežky sa riadia obsahom: každý je aspoň taký vysoký ako jeho
+   najvyššie jedlo a zvyšok miesta sa rozdelí rovným dielom. Predtým mal každý
+   riadok pevnú výšku, takže jeden dlhý názov (Classic na dva riadky) stačil
+   na to, aby sa zmenšovalo celé menu, hoci iné riadky mali voľné miesto.
+   Riadkov je vždy `--slot-rows` (aspoň 4) a jedlá majú pozíciu z board.tsx:
+   keď klient jedlo vypne a jedál je menej, prázdny riadok ostane dole
+   a ostatné jedlá zostanú tam, kde boli. */
+.bs-list.bs-twocol {
+  grid-template-rows: repeat(var(--slot-rows, 4), minmax(min-content, 1fr));
+}
+
+/* ================= doska BEZ FOTIEK (predvolená) =================
+   Klient sa rozhodol fotky jedál vypustiť: na TV bolo veľa vecí na malom
+   mieste a texty sa z diaľky nedali čítať. Uvoľnené miesto ide na písmo.
+
+   Texty jedla sa násobia mierkou `--fit`. Tú nastavuje board.tsx: začne
+   vysoko a zmenšuje ju, kým sa všetko nezmestí — písmo je teda vždy
+   najväčšie, aké sa na plochu vojde. Stredný blok aj každý krajný stĺpec
+   má vlastné meranie. S fotkami (prepínač v adminovi) sa nič z tohto
+   nepoužije a doska vyzerá presne ako predtým. */
+
+/* Hlavička nižšia — každý ušetrený riadok ide jedlám. Nápis MENU ostáva
+   v plnej veľkosti; výšku hlavičky určovalo logo a voľno nad a pod MENU. */
+.bs-board--bez-fotiek .bs-top { padding: 0.35cqh 3cqh 0.3cqh; }
+.bs-board--bez-fotiek .bs-brand .bs-logo { height: 5.2cqh; }
+.bs-board--bez-fotiek .bs-menu-title { font-size: 3.8cqh; line-height: 1; }
+
+/* Riadok s nadpismi stĺpcov (CHUŤOVKY · RAMEN · DĚTSKÉ JÍDLO) nižší a vo
+   všetkých troch stĺpcoch PEVNE rovnako vysoký, aby čiary pod nadpismi
+   ležali na jednej línii. Predtým mali len spoločnú minimálnu výšku a väčší
+   nadpis RAMEN ju potichu prekročil — jeho čiara bola o kúsok nižšie. */
+.bs-board--bez-fotiek .bs-col { padding-top: 0.6cqh; gap: 0.6cqh; }
+.bs-board--bez-fotiek .bs-col > .bs-sec:first-child {
+  height: 3.2cqh;
+  min-height: 0;
+  align-items: flex-end;
+  padding-bottom: 0.3cqh;
+  overflow: hidden;
+}
+.bs-board--bez-fotiek .bs-sec--center h2 { font-size: 2.7cqh; }
+
+/* Stredný blok dostane šírku z krajov — chuťovky a prídavky ju potrebujú
+   menej než rameny. */
+.bs-board--bez-fotiek .bs-cols { grid-template-columns: 0.68fr 3fr 0.76fr; }
+
+/* Text ramenov siaha k čiaram stĺpca na rovnakú vzdialenosť ako k strednej
+   deliacej čiare (polovica medzery medzi polovicami). Predtým bolo pri
+   krajoch dvakrát viac voľna než pri stredovej čiare. */
+.bs-board--bez-fotiek .bs-col--wide { padding-left: 1.2cqh; padding-right: 1.2cqh; }
+
+/* Stredný blok: naplno sa zväčšuje to, čo ľudia čítajú — názov, cena
+   a český popis (pravidlo `.list.twocol:not(.dense)` vyššie). Anglický
+   popis rastie polovičným tempom. Kalórie, alergény a štítky ostávajú
+   v pôvodnej veľkosti (ako s fotkami) — klienta zaujímajú najmenej a každý
+   ušetrený kúsok miesta ide do písma ramenov. */
+.bs-board--bez-fotiek .bs-list.bs-twocol:not(.bs-dense) .bs-desc { margin-top: calc(0.4cqh * var(--fit, 1)); }
+.bs-board--bez-fotiek .bs-list.bs-twocol:not(.bs-dense) .bs-dish .bs-desc-en {
+  font-size: calc(var(--desc-en, 1.08cqh) * (1 + (var(--fit, 1) - 1) * 0.5));
+}
+
+/* Kalórie s alergénmi a za nimi štítky v jednom riadku — v každom riadku
+   mriežky na rovnakej výške vľavo aj vpravo (`zarovnajRiadky` v board.tsx).
+   Štítky sú samostatné prvky riadku (ich obal má `display: contents`), takže
+   koľko sa ich vedľa alergénov zmestí, toľko tam ostane, a zvyšok sa
+   zalomí na ďalší riadok. Mimo tohto režimu obal neexistuje. */
+.bs-meta-riadok { display: contents; }
+.bs-board--bez-fotiek .bs-list.bs-twocol .bs-meta-riadok {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: calc(1.2cqh * var(--fit, 1));
+  row-gap: calc(0.4cqh * var(--fit, 1));
+  margin-top: calc(0.4cqh * var(--fit, 1));
+  min-width: 0;
+}
+.bs-board--bez-fotiek .bs-list.bs-twocol .bs-meta-riadok .bs-meta:not(.bs-meta--alg) { display: contents; }
+.bs-board--bez-fotiek .bs-list.bs-twocol .bs-meta-riadok .bs-meta--alg { order: -1; margin-top: 0; }
+
+/* Krajné stĺpce — jedlá. Mierku obmedzuje board.tsx tak, aby chuťovky
+   nikdy neboli väčšie než rameny v strede. */
+.bs-board--bez-fotiek .bs-col--narrow .bs-dish .bs-name,
+.bs-board--bez-fotiek .bs-col--narrow .bs-dish .bs-price { font-size: calc(1.8cqh * var(--fit, 1)); }
+.bs-board--bez-fotiek .bs-col--narrow .bs-dish .bs-name-en { font-size: calc(1.2cqh * var(--fit, 1)); }
+.bs-board--bez-fotiek .bs-col--narrow .bs-desc    { font-size: calc(1.36cqh * var(--fit, 1)); }
+.bs-board--bez-fotiek .bs-col--narrow .bs-desc-en { font-size: calc(1.2cqh * var(--fit, 1)); }
+.bs-board--bez-fotiek .bs-col--narrow .bs-meta    { font-size: calc(var(--fs-meta) * var(--fit, 1)); }
+/* Štítky rastú len polovičným tempom: jeden dlhý štítok („Středně pikantní
+   / Middle spicy") sa zalomiť nedá, a keby rástol naplno, obmedzil by
+   šírkou celý stĺpec. */
+.bs-board--bez-fotiek .bs-col--narrow .bs-tag {
+  font-size: calc(0.82cqh * (1 + (var(--fit, 1) - 1) * 0.5));
+  padding: calc(0.18cqh * var(--fit, 1)) calc(0.5cqh * (1 + (var(--fit, 1) - 1) * 0.5));
+}
+
+/* Krajné stĺpce — voľba nudlí a prídavky */
+.bs-board--bez-fotiek .bs-col--narrow .bs-extras h3     { font-size: calc(1.7cqh * var(--fit, 1)); }
+.bs-board--bez-fotiek .bs-col--narrow .bs-extras .bs-en-h  { font-size: calc(0.95cqh * var(--fit, 1)); }
+.bs-board--bez-fotiek .bs-col--narrow .bs-extras li     { font-size: calc(1.2cqh * var(--fit, 1)); }
+.bs-board--bez-fotiek .bs-col--narrow .bs-extras .bs-it-en { font-size: calc(0.88cqh * var(--fit, 1)); }
+.bs-board--bez-fotiek .bs-col--narrow .bs-it-en__incl   { font-size: calc(0.85cqh * var(--fit, 1)); }
+
+
+/* Prázdne miesto za chýbajúcu časť jedla (preklad, popis, alergény) —
+   existuje len v strede bez fotiek, kde drží mriežku súmernú (viď
+   `zarovnajRiadky` v board.tsx). */
+.bs-dish .bs-prazdne { display: none; }
+.bs-board--bez-fotiek .bs-list.bs-twocol .bs-dish .bs-prazdne { display: block; }
+.bs-board--bez-fotiek .bs-list.bs-twocol .bs-dish .bs-prazdne--skryte { display: none; }
+
+/* ---- čitateľnosť na TV (doska bez fotiek) ----
+   Preklady a alergény boli sivé a priesvitné — sýtejšia farba miesto
+   nestojí. Český popis má o stupeň hrubšie písmo (Roboto 500): tenký ťah
+   sa na matnom displeji z 3–4 m rozpíja a šírku to prakticky nemení.
+   Veľkosť alergénov, kalórií a štítkov sa nemení — tie klienta zaujímajú
+   najmenej, miesto patrí ramenom. */
+.bs-board--bez-fotiek .bs-dish .bs-desc { font-weight: 500; }
+.bs-board--bez-fotiek .bs-dish .bs-desc-en { opacity: 1; color: var(--ink-2); }
+.bs-board--bez-fotiek .bs-dish .bs-name-en { opacity: 1; color: var(--ink-2); }
+.bs-board--bez-fotiek .bs-dish .bs-meta--alg { color: var(--ink-2); }
+.bs-board--bez-fotiek .bs-tag__en { opacity: 0.8; }
+
+/* Český popis ramenu má bez fotiek NAJVIAC 3 riadky. Štvrtý riadok jedného
+   jedla rozbíjal súmernosť riadku mriežky a pri dlhšom popise robil
+   problémy. Keď sa niektorý popis do troch riadkov nezmestí, board.tsx
+   zmenší písmo celej doske (orezaný popis sa ráta ako nezmestený), takže
+   nikdy nevznikne „…". */
+.bs-board--bez-fotiek .bs-list.bs-twocol:not(.bs-dense) .bs-desc { -webkit-line-clamp: 3; }
+
+/* Bez fotiek sa popisy neorezávajú cez -webkit-line-clamp: Safari pri ňom
+   kreslí „…" aj za celý text, ktorý sa do posledného riadku presne zmestil.
+   Počet riadkov (v strede najviac 3) stráži board.tsx meraním a pri
+   prekročení zmenší písmo. Skracuje sa len v krajnom stĺpci na poslednej
+   núdzovej úrovni (trieda `skracuj`). */
+.bs-board--bez-fotiek .bs-list.bs-twocol:not(.bs-dense) .bs-desc:not(.bs-prazdne),
+.bs-board--bez-fotiek .bs-list.bs-twocol:not(.bs-dense) .bs-desc-en:not(.bs-prazdne),
+.bs-board--bez-fotiek .bs-col--narrow:not(.bs-skracuj) .bs-desc,
+.bs-board--bez-fotiek .bs-col--narrow:not(.bs-skracuj) .bs-desc-en {
+  display: block;
+  -webkit-line-clamp: none;
+  overflow: visible;
+}
+
+/* Prídavky a voľba nudlí v mriežke: názov | bodkovaná linka | cena,
+   preklad pod tým. Dlhý názov („NIKOGORI (TLAČENKA) V PANKO STROUHANCE")
+   sa zalomí do dvoch riadkov a cena ostane hore vpravo. Predtým sa cena
+   pri dlhom názve odtrhla na ďalší riadok a doska kvôli tomu zmenšila
+   písmo celého pravého stĺpca. */
+.bs-board--bez-fotiek .bs-col--narrow .bs-extras li {
+  display: grid;
+  grid-template-columns: auto minmax(1.2cqh, 1fr) auto;
+  column-gap: 0.5cqh;
+  align-items: baseline;
+}
+.bs-board--bez-fotiek .bs-col--narrow .bs-extras li .bs-it-en { grid-column: 1 / -1; }
+
+
+/* ================= nastavenia z adminu =================
+   `--k-*` sú násobky veľkostí z editora (1 = pôvodná), nastavuje ich
+   `premenneDosky`. Násobia sa s `--fit`, takže zväčšenie jedného textu
+   nikdy nič neodreže — doska sa zmenší ako celok. Štítky majú vlastné
+   pravidlá pre stred a kraje, preto sú tu dvakrát. */
+
+.bs-board .bs-list.bs-twocol:not(.bs-dense) .bs-dish .bs-name { font-size: calc(var(--fs-dish) * var(--fit, 1) * var(--k-nazvy, 1)); }
+.bs-board .bs-list.bs-twocol:not(.bs-dense) .bs-dish .bs-name-en { font-size: calc(var(--fs-dish-en) * var(--fit, 1) * var(--k-nazvy, 1)); }
+.bs-board .bs-list.bs-twocol:not(.bs-dense) .bs-dish .bs-price { font-size: calc(var(--fs-price) * var(--fit, 1) * var(--k-ceny, 1)); }
+.bs-board .bs-list.bs-twocol:not(.bs-dense) .bs-dish .bs-desc { font-size: calc(var(--fs-desc) * var(--fit, 1) * var(--k-popisy, 1)); }
+.bs-board.bs-board--bez-fotiek .bs-list.bs-twocol:not(.bs-dense) .bs-dish .bs-desc-en {
+  font-size: calc(var(--desc-en, 1.08cqh) * (1 + (var(--fit, 1) - 1) * 0.5) * var(--k-popisy, 1));
+}
+
+.bs-board .bs-col--narrow .bs-dish .bs-name { font-size: calc(1.8cqh * var(--fit, 1) * var(--k-nazvy, 1)); }
+.bs-board .bs-col--narrow .bs-dish .bs-name-en { font-size: calc(1.2cqh * var(--fit, 1) * var(--k-nazvy, 1)); }
+.bs-board .bs-col--narrow .bs-dish .bs-price { font-size: calc(1.8cqh * var(--fit, 1) * var(--k-ceny, 1)); }
+.bs-board .bs-col--narrow .bs-dish .bs-desc { font-size: calc(1.36cqh * var(--fit, 1) * var(--k-popisy, 1)); }
+.bs-board .bs-col--narrow .bs-dish .bs-desc-en { font-size: calc(1.2cqh * var(--fit, 1) * var(--k-popisy, 1)); }
+
+.bs-board .bs-dish .bs-meta { font-size: calc(var(--fs-meta) * var(--k-detaily, 1)); }
+.bs-board.bs-board--bez-fotiek .bs-col--narrow .bs-dish .bs-meta { font-size: calc(var(--fs-meta) * var(--fit, 1) * var(--k-detaily, 1)); }
+.bs-board .bs-list.bs-twocol:not(.bs-dense) .bs-tag { font-size: calc(0.92cqh * var(--tag-fit, 1) * var(--k-detaily, 1)); }
+.bs-board.bs-board--bez-fotiek .bs-col--narrow .bs-tag { font-size: calc(0.82cqh * (1 + (var(--fit, 1) - 1) * 0.5) * var(--k-detaily, 1)); }
+
+.bs-board--bez-fotiek .bs-col > .bs-sec:first-child { height: calc(3.2cqh * var(--k-nadpisy, 1)); }
+.bs-board .bs-col--wide .bs-sec--center h2 { font-size: calc(2.7cqh * var(--k-nadpisy, 1)); }
+.bs-board .bs-col--narrow .bs-sec h2 { font-size: calc(2.15cqh * var(--k-nadpisy, 1)); }
+.bs-board .bs-col--narrow .bs-sec--sub h2 { font-size: calc(2cqh * var(--k-nadpisy, 1)); }
+
+.bs-board--bez-fotiek .bs-brand .bs-logo { height: calc(5.2cqh * var(--k-hlavicka, 1)); }
+.bs-board--bez-fotiek .bs-menu-title { font-size: calc(3.8cqh * var(--k-hlavicka, 1)); }
+.bs-board .bs-clock { font-size: calc(2.4cqh * var(--k-hlavicka, 1)); }
+
+/* preklady, ktoré nie sú v dátach z ChoiceQR, ale píše ich doska sama */
+.bs-board--bez-en .bs-tag__en,
+.bs-board--bez-en .bs-en-h,
+.bs-board--bez-en .bs-it-en { display: none; }
+
+.bs-board--bez-hlavicky { grid-template-rows: 1fr; }
+
+/* na tmavom podklade by tmavé farby štítkov zanikli */
+.bs-board--tmava .bs-tag.bs-veg { color: #9ccf8f; }
+.bs-board--tmava .bs-tag.bs-gf { color: #8fc6d3; }
+.bs-board--tmava .bs-tag.bs-hot { color: #f28a68; }
+.bs-board--tmava .bs-tag.bs-alc { color: #c3a5de; }
+
+/* Doska vedľa videa: kraje sú úzke, dvojjazyčný štítok ani preklad nadpisu by
+   sa do nich nezmestil a odsekol by sa. Pri 16 : 9 sa toto neuplatní. */
+@container (max-aspect-ratio: 3/2) {
+  .bs-board--bez-fotiek .bs-cols { grid-template-columns: 0.85fr 3fr 0.95fr; }
+  .bs-col--narrow .bs-tag__en,
+  .bs-col--narrow .bs-sec .bs-en { display: none; }
+}

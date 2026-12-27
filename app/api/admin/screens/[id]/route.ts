@@ -1,12 +1,9 @@
 import { NextResponse } from "next/server";
 import { getStore } from "@/lib/storage";
 import { isLoggedIn } from "@/lib/session";
-import {
-  DuplicateSlugError,
-  NotFoundError,
-  PRECHODY_HODNOTY,
-} from "@/lib/storage/types";
-import type { PlaylistItem, ScreenPatch } from "@/lib/storage/types";
+import { ocistiPolozku } from "@/lib/storage/polozka";
+import { DuplicateSlugError, NotFoundError } from "@/lib/storage/types";
+import type { ScreenPatch } from "@/lib/storage/types";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -47,31 +44,7 @@ export async function PATCH(req: Request, { params }: Ctx) {
   }
 
   if (Array.isArray(body.items)) {
-    patch.items = body.items.map(
-      (it: PlaylistItem): PlaylistItem => ({
-        id: String(it.id),
-        kind:
-          it.kind === "image" || it.kind === "video" || it.kind === "slide"
-            ? it.kind
-            : "menu",
-        mediaPath: String(it.mediaPath ?? ""),
-        // pod 3 s by nikto nestihol prečítať, nad hodinu nemá zmysel
-        durationS: Math.min(3600, Math.max(3, Math.round(Number(it.durationS) || 10))),
-        // staré položky pole nemajú a z prehliadača môže prísť čokoľvek
-        // Zoznam čítame z `PRECHODY_HODNOTY`, nie napevno tu. Toto bola
-        // štvrtá kópia a nový prechod cez ňu ticho prepadol na „fade“.
-        transition: PRECHODY_HODNOTY.includes(it.transition)
-          ? it.transition
-          : "fade",
-        // Počet prehratí videa. Menej než raz nedáva zmysel a nad 20-krát by
-        // sled na tej jednej položke stál prakticky celý deň. Nezmysel
-        // (chýbajúce pole, text, desatinné číslo) padá na 1 — pôvodné
-        // správanie, klip sa prehrá raz a ide sa ďalej.
-        repeats: Math.min(20, Math.max(1, Math.round(Number(it.repeats)) || 1)),
-        // len pri `slide` dáva zmysel; inde sa ignoruje, tak nech je prázdny
-        slideId: it.kind === "slide" ? String(it.slideId ?? "") : "",
-      }),
-    );
+    patch.items = body.items.map(ocistiPolozku);
   }
 
   try {

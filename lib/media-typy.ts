@@ -16,3 +16,15 @@ export type MediaFile = {
   sizeB: number;
   kind: "image" | "video";
 };
+
+/** čo bucket pustí — musí sedieť s nastavením bucketu `tv-media` */
+export const POVOLENE_MEDIA: readonly string[] = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/svg+xml",
+  "video/mp4",
+];
+
+/** 50 MB, rovnako ako limit bucketu */
+export const MAX_MEDIA_B = 50 * 1024 * 1024;

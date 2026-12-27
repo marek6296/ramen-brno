@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Dish, Group, Label, MenuData, OptionGroup } from "@/lib/menu";
+import { premenneDosky, zoradKategorie, type MenuNastavenia } from "@/lib/menu-nastavenia";
 import "./board-portrait.css";
 
 /**
@@ -342,7 +343,7 @@ const MIN_TAG_FIT = 0.6;
  * všetko nezmestí. Beží len pri zmene dát / rozmerov, nie každý snímok —
  * na TV to teda nič nestojí.
  */
-function usePrisposobenie(signature: string) {
+function usePrisposobenie(signature: string, mierka: number) {
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -357,10 +358,11 @@ function usePrisposobenie(signature: string) {
        * znova narástol a znova sa odsekol. Takto rast zastane skôr, než sa
        * to stane.
        */
-      const orezanyPreklad = () =>
-        [...el.querySelectorAll<HTMLElement>(".bp-popis-en")].some(
+      const orezane = (sel: string) =>
+        [...el.querySelectorAll<HTMLElement>(sel)].some(
           (e) => e.scrollHeight > e.clientHeight + 1,
         );
+      const orezanyPreklad = () => orezane(".bp-popis-en");
       const pretecie = () =>
         el.scrollHeight > el.clientHeight + 1 || orezanyPreklad();
 
@@ -393,10 +395,25 @@ function usePrisposobenie(signature: string) {
         } else {
           // Zostalo miesto navyše -> zväčšujeme, kým sa ešte zmestí.
           // Posledný krok vždy vraciame späť, lebo práve on obsah pretlačil.
-          while (s < STROP && !pretecie()) nastav(s + 0.02);
-          if (pretecie()) nastav(s - 0.02);
+          // Rast sa zastaví aj vtedy, keď by sa český popis nezmestil do svojich
+          // riadkov: celý text je lepší než väčší text s „…".
+          // Miesto je, takže popis najprv dostane riadok navyše.
+          let riadkov = u.cz;
+          const dost = () => {
+            while (riadkov < 6 && orezane(".bp-popis")) {
+              riadkov += 1;
+              el.style.setProperty("--bp-cz-lines", String(riadkov));
+            }
+            return pretecie() || orezane(".bp-popis");
+          };
+          while (s < STROP && !dost()) nastav(s + 0.02);
+          if (s > 1 && dost()) nastav(s - 0.02);
         }
-        if (!pretecie()) break;
+        if (!pretecie()) {
+          // „Celková veľkosť" z adminu len uberá — väčšie by sa nezmestilo.
+          if (mierka !== 1) nastav(s * mierka);
+          break;
+        }
       }
 
       // 3) Nakoniec štítky v ramenoch: musia ostať na JEDNOM riadku. Tretí
@@ -424,9 +441,18 @@ function usePrisposobenie(signature: string) {
     prisposob();
     // písma sa načítajú neskôr a zmenia metriku textu -> prepočítať
     document.fonts?.ready.then(prisposob).catch(() => {});
-    window.addEventListener("resize", prisposob);
-    return () => window.removeEventListener("resize", prisposob);
-  }, [signature]);
+    // Plocha dosky sa mení aj bez zmeny okna — keď vedľa nej pribudne video.
+    const doska = el.closest<HTMLElement>(".bp-doska") ?? el;
+    let rozmer = `${doska.clientWidth}x${doska.clientHeight}`;
+    const o = new ResizeObserver(() => {
+      const teraz = `${doska.clientWidth}x${doska.clientHeight}`;
+      if (teraz === rozmer) return;
+      rozmer = teraz;
+      prisposob();
+    });
+    o.observe(doska);
+    return () => o.disconnect();
+  }, [signature, mierka]);
 
   return ref;
 }
@@ -465,22 +491,14 @@ function rozdelKategorie(left: Group[], right: Group[]) {
 
 /* ---------- doska ---------- */
 
-export default function BoardPortrait({ initial }: { initial: MenuData }) {
-  const [data, setData] = useState<MenuData>(initial);
-
-  // živé dáta: refresh každých 5 minút, ticho, bez bliknutia
-  useEffect(() => {
-    const id = setInterval(async () => {
-      try {
-        const r = await fetch("/api/menu", { cache: "no-store" });
-        if (r.ok) setData(await r.json());
-      } catch {
-        /* offline -> necháme posledné dobré dáta na obrazovke */
-      }
-    }, 5 * 60_000);
-    return () => clearInterval(id);
-  }, []);
-
+export default function BoardPortrait({
+  data,
+  n,
+}: {
+  /** menu už po použití nastavení (`pouziNastavenia`); obnovuje ho prehrávač */
+  data: MenuData;
+  n: MenuNastavenia;
+}) {
   const c = data.currency;
   const bg = data.place.background;
   const { velke, drobne } = rozdelKategorie(data.left, data.right);
@@ -492,23 +510,60 @@ export default function BoardPortrait({ initial }: { initial: MenuData }) {
     g.name +
     ":" +
     g.dishes
-      .map((d) => `${d.id}${d.available ? "" : "!"}${d.labels.length}`)
+      .map(
+        (d) =>
+          `${d.id}${d.available ? "" : "!"}${d.labels.length}${d.kcal ?? ""}${d.allergens}` +
+          `${d.name}${d.nameEn ?? ""}${d.parts}${d.partsEn}`,
+      )
       .join(",");
   const podpis =
     [...velke, ...drobne, ...(data.main ? [data.main] : [])]
       .map(podpisSkupiny)
       .join("|") +
     "|" +
-    [...data.choices, ...data.extras].map((g) => g.items.length).join(",");
+    [...data.choices, ...data.extras].map((g) => g.items.map((i) => i.name + (i.nameEn ?? "")).join()).join("|") +
+    JSON.stringify([n.velkosti, n.poradie, n.ukazat.hlavicka]);
 
-  const teloRef = usePrisposobenie(podpis);
+  const teloRef = usePrisposobenie(podpis, n.velkosti.celkovo);
+
+  /* Bez vlastného poradia: väčšie kategórie, rameny, drobné vedľa seba. Keď si
+     klient poradie určí, drží sa presne — len susediace drobné kategórie idú
+     do jedného riadka, nech neplytvajú výškou. */
+  const idHlavnej = data.main?.dishes[0]?.categoryId;
+  const riadky: Group[][] = [];
+  if (n.poradie.length) {
+    for (const g of zoradKategorie(data, n.poradie)) {
+      const posledny = riadky[riadky.length - 1];
+      const drobna = (x: Group) => x.dishes.length <= 2 && x.id !== idHlavnej;
+      if (posledny && drobna(g) && drobna(posledny[0]) && posledny.length < MAX_DROBNYCH) {
+        posledny.push(g);
+      } else riadky.push([g]);
+    }
+  } else {
+    riadky.push(...velke.map((g) => [g]));
+    if (data.main?.dishes.length) riadky.push([{ ...data.main, id: idHlavnej ?? "hlavna" }]);
+    if (drobne.length) riadky.push(drobne);
+  }
+  const drobnyRiadok = (gs: Group[]) =>
+    gs.length > 1 || (!n.poradie.length && gs === drobne);
 
   return (
-    <div className="bp-doska">
+    <div
+      className={[
+        "bp-doska",
+        n.tema === "tmava" && "bp-doska--tmava",
+        !n.ukazat.anglictina && "bp-doska--bez-en",
+        !n.ukazat.hlavicka && "bp-doska--bez-hlavicky",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+      style={premenneDosky(n, "--bp-") as React.CSSProperties}
+    >
       {bg && (
         <div className="bp-doska__pozadie" style={{ backgroundImage: `url(${bg})` }} />
       )}
 
+      {n.ukazat.hlavicka && (
       <header className="bp-hlavicka">
         <div className="bp-znacka">
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -519,57 +574,58 @@ export default function BoardPortrait({ initial }: { initial: MenuData }) {
           </span>
         </div>
         <span className="bp-nazov-menu">
-          MENU<span className="bp-kana"> メニュー</span>
+          {n.nadpis}
+          {n.nadpis === "MENU" && <span className="bp-kana"> メニュー</span>}
         </span>
         <div className="bp-vpravo">
           {/* klient nechce v hlavičke signalizáciu otvorené/zavreté — len hodiny */}
-          {data.workTime && (
+          {n.ukazat.hodiny && data.workTime && (
             <span className="bp-otvaracka">
               {data.workTime.from.slice(0, 5)}–{data.workTime.till.slice(0, 5)}
             </span>
           )}
-          <Hodiny />
+          {n.ukazat.hodiny && <Hodiny />}
         </div>
       </header>
+      )}
 
       <main className="bp-telo" ref={teloRef}>
-        {/* 1 — väčšie vedľajšie kategórie (u klienta CHUŤOVKY), každá vlastná sekcia */}
-        {velke.map((g) => (
-          <section className="bp-sekcia" key={g.id}>
-            <NadpisSekcie name={g.name} nameEn={g.nameEn} />
-            <Stlpce dishes={g.dishes} currency={c} />
-          </section>
-        ))}
-
-        {/* 2 — najväčšia kategória (u klienta RAMEN): jeden nadpis, dva stĺpce */}
-        {data.main && data.main.dishes.length > 0 && (
-          <section className="bp-sekcia bp-sekcia--hlavna">
-            <NadpisSekcie name={data.main.name} nameEn={data.main.nameEn} />
-            <Stlpce dishes={data.main.dishes} currency={c} />
-          </section>
-        )}
-
-        {/* 3 — drobné kategórie vedľa seba (u klienta DĚTSKÉ JÍDLO │ DEZERT) */}
-        {drobne.length > 0 && (
-          <section className="bp-sekcia bp-riadok">
-            {drobne.map((g) => (
-              <div className="bp-bunka" key={g.id}>
-                <NadpisSekcie name={g.name} nameEn={g.nameEn} />
-                <div className="bp-stlpce bp-stlpce--jeden">
-                  <div className="bp-stlpec">
-                    {g.dishes.map((d) => (
-                      <Jedlo key={d.id} d={d} currency={c} />
-                    ))}
+        {riadky.map((gs) =>
+          drobnyRiadok(gs) ? (
+            /* drobné kategórie vedľa seba (u klienta DĚTSKÉ JÍDLO │ DEZERT) */
+            <section className="bp-sekcia bp-riadok" key={gs.map((g) => g.id).join()}>
+              {gs.map((g) => (
+                <div className="bp-bunka" key={g.id}>
+                  <NadpisSekcie name={g.name} nameEn={g.nameEn} />
+                  <div className="bp-stlpce bp-stlpce--jeden">
+                    <div className="bp-stlpec">
+                      {g.dishes.map((d) => (
+                        <Jedlo key={d.id} d={d} currency={c} />
+                      ))}
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
-          </section>
+              ))}
+            </section>
+          ) : (
+            /* celá šírka: jeden nadpis, jedlá v dvoch stĺpcoch */
+            <section
+              className={`bp-sekcia${gs[0].id === idHlavnej ? " bp-sekcia--hlavna" : ""}`}
+              key={gs[0].id}
+            >
+              <NadpisSekcie name={gs[0].name} nameEn={gs[0].nameEn} />
+              <Stlpce dishes={gs[0].dishes} currency={c} />
+            </section>
+          ),
         )}
 
-        {/* 4 — povinné voľby a prídavky vedľa seba (u klienta NUDLE │ PŘÍDAVKY) */}
+        {/* povinné voľby a prídavky vedľa seba (u klienta NUDLE │ PŘÍDAVKY) */}
         {(data.choices.length > 0 || data.extras.length > 0) && (
-          <section className="bp-sekcia bp-riadok bp-riadok--boxy">
+          <section
+            className={`bp-sekcia bp-riadok bp-riadok--boxy${
+              data.choices.length && data.extras.length ? "" : " bp-riadok--jeden-box"
+            }`}
+          >
             {data.choices.map((g) => (
               <div className="bp-bunka" key={g.id}>
                 <BoxVolieb

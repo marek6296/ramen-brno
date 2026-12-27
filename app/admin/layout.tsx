@@ -29,7 +29,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       <div className="admin">
         <div className="admin__obal">
           <nav className="admin__nav">
-            <a href="/admin">Obrazovky</a>
+            <a href="/admin">Televízory</a>
             <a href="/admin/slides">Slidy</a>
           </nav>
           {children}

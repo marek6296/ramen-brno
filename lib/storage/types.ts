@@ -1,3 +1,5 @@
+import type { MenuNastavenia } from "@/lib/menu-nastavenia";
+
 export type Orientation = "landscape" | "portrait";
 
 /** ako sa má obraz otočiť; viď `rotation` na `Screen` */
@@ -71,6 +73,42 @@ export type PlaylistItem = {
   repeats: number;
   /** len pri `slide`: odkaz do tabuľky slidov; inde prázdny reťazec */
   slideId: string;
+
+  /* Nepovinné polia z editora TV. Staré položky ich nemajú a chýbajúce pole
+     vždy znamená pôvodné správanie. */
+
+  /** ako dlho trvá prechod; chýba = predvolená dĺžka daného prechodu */
+  prechodMs?: number;
+  /** len pri `image` a `video` */
+  orez?: OrezMedia;
+  /** len pri `menu`: vzhľad a obsah dosky */
+  menu?: MenuNastavenia;
+  /** len pri `menu`: video alebo obrázok, ktorý svieti vedľa menu */
+  pas?: PasMedia;
+};
+
+/** ako médium sedí vo svojej ploche a ktorá časť videa sa hrá */
+export type OrezMedia = {
+  /** true = vyplní plochu a presah oreže, false = celé médium s pruhmi */
+  vypln: boolean;
+  /** ktorá časť je vidieť, v percentách (0 = ľavý/horný okraj, 100 = pravý/dolný) */
+  x: number;
+  y: number;
+  zoom: number;
+  /** začiatok a koniec videa v sekundách; `do: 0` = až do konca */
+  od: number;
+  do: number;
+  /** farba pruhov, keď médium plochu nevypĺňa */
+  pozadie: "papier" | "cierna" | "biela";
+};
+
+export type PasMedia = {
+  poloha: "hore" | "dole" | "vlavo" | "vpravo";
+  /** koľko percent obrazovky zaberie */
+  podiel: number;
+  kind: "image" | "video";
+  mediaPath: string;
+  orez: OrezMedia;
 };
 
 export type Screen = {

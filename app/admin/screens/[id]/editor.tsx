@@ -1,779 +1,436 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-// ZÁMERNE z `lib/media-typy`, nie z `lib/media`: ten druhý siaha na service
-// role kľúč a je výhradne serverový, tu je len tvar dát.
 import type { MediaFile } from "@/lib/media-typy";
-import { PRECHODY } from "@/lib/storage/types";
-import type {
-  Orientation,
-  PlaylistItem,
-  Rotation,
-  Screen,
-  Transition,
-} from "@/lib/storage/types";
+import type { MenuData } from "@/lib/menu";
+import type { DoNahladu, StavNahladu, ZNahladu } from "@/lib/nahlad-spravy";
+import { novyId, polozkaMenu } from "@/lib/sablony";
 import type { Slide } from "@/lib/slides/types";
+import { OREZ_NOVY, OREZ_POVODNY } from "@/lib/storage/polozka";
+import type { Orientation, PlaylistItem, Rotation, Screen } from "@/lib/storage/types";
+import { Prepinac } from "../../prvky";
+import Ramik from "../../ramik";
+import Kniznica, { Miniatura, citatelnyNazov } from "./kniznica";
+import { PanelObsah, PanelPrechod, PanelVzhlad } from "./panely";
+import "../../studio.css";
 
-/**
- * Pri menu vynechávame len prechody, ktoré menia rozmer obsahu — skreslili
- * by mu meranie sadzby. Posun a vytláčanie rozmer nemenia, tie tam patria.
- */
-const prechodyPre = (kind: PlaylistItem["kind"]) =>
-  kind === "menu" ? PRECHODY.filter((p) => !p.skresluje) : PRECHODY;
+/** všetko, čo sa ukladá — jeden objekt, aby fungoval krok späť */
+type Navrh = Pick<Screen, "name" | "orientation" | "rotation" | "items">;
+type Karta = "obsah" | "vzhlad" | "prechod" | "tv";
 
-/**
- * Odporúčaný rozmer média pre danú obrazovku.
- *
- * Určuje ho OTOČENIE, nie orientácia. Televízor posiela obraz vždy na šírku
- * (1920×1080); keď je zavesený na výšku, otáča sa samotná stránka a plocha
- * pre médium má vymenené strany. Overené meraním na bežiacom prehrávači:
- * pri okne 1920×1080 a otočení doprava má položka 1080×1920.
- *
- * Obrázok sa vykresľuje cez `object-fit: contain`, takže sa NIKDY neoreže —
- * pri nesprávnom pomere strán ostanú po stranách pruhy. Preto je pomer
- * dôležitejší než samotné rozlíšenie.
- */
-const ROZMER_MEDIA: Record<Rotation, { rozmer: string; pomer: string; stvorka: string }> = {
-  none: { rozmer: "1920 × 1080 px", pomer: "na šírku, 16:9", stvorka: "3840 × 2160 px" },
-  right: { rozmer: "1080 × 1920 px", pomer: "na výšku, 9:16", stvorka: "2160 × 3840 px" },
-  left: { rozmer: "1080 × 1920 px", pomer: "na výšku, 9:16", stvorka: "2160 × 3840 px" },
-};
-
-/** veľkosť v MB na jedno desatinné miesto — bajty obsluhe nič nepovedia */
-const vMB = (b: number) => `${(b / 1024 / 1024).toFixed(1)} MB`;
-
-/** popisky otočenia pre obsluhu — poradie je aj poradím v ponuke */
-const OTOCENIA: { hodnota: Rotation; popis: string }[] = [
-  { hodnota: "right", popis: "doprava" },
-  { hodnota: "left", popis: "doľava" },
-  { hodnota: "none", popis: "neotáčať (TV si to otočí sama)" },
+const KARTY: { hodnota: Karta; popis: string }[] = [
+  { hodnota: "obsah", popis: "Obsah" },
+  { hodnota: "vzhlad", popis: "Vzhľad" },
+  { hodnota: "prechod", popis: "Prechod" },
+  { hodnota: "tv", popis: "TV" },
 ];
 
-/**
- * Otáča sa len doska na výšku — tá na šírku sedí v okne televízora tak, ako
- * je. Pri prepnutí na výšku preto rovno ponúkneme otočenie doprava, pri
- * prepnutí na šírku sa otáčanie vypína.
- */
-const otocenieK = (o: Orientation): Rotation =>
-  o === "portrait" ? "right" : "none";
-
-/** Odtlačok stavu, ktorý sa ukladá. Lepiaca lišta podľa neho pozná, či má
- *  čo hlásiť — bez toho by svietila „neuložené" aj po uložení. */
-const odtlacok = (
-  n: string,
-  o: Orientation,
-  r: Rotation,
-  f: boolean,
-  it: PlaylistItem[],
-) => JSON.stringify({ n, o, r, f, it });
-
-/** stav ťahania položky sledu prstom alebo myšou */
-type Tah = {
-  /** pôvodný index ťahanej položky */
-  od: number;
-  /** index, kam by položka pri pustení spadla */
-  na: number;
-  /** posun prsta od začiatku ťahania, v px */
-  dy: number;
-  /** o koľko px sa majú rozostúpiť ostatné riadky */
-  krok: number;
-};
-
-/**
- * Pri nahrávaní pred názov pridávame časovú pečiatku, aby sa dva rovnako
- * pomenované súbory neprepísali. Klientovi do očí ale nepatrí — vidí len
- * `1790101917464-vid-8637.mp4` a nevie, čo tým chceme povedať.
- */
-export function citatelnyNazov(nazov?: string): string | undefined {
-  if (!nazov) return undefined;
-  return nazov.replace(/^\d{10,}-/, "");
+/** cesta k prvej zmenenej hodnote, napr. `menu.velkosti.nazvy` */
+function rozdiel(a: unknown, b: unknown): string {
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return "";
+  const [x, y] = [a, b] as Record<string, unknown>[];
+  const k = Object.keys({ ...x, ...y }).find((k) => JSON.stringify(x[k]) !== JSON.stringify(y[k]));
+  return k ? `${k}.${rozdiel(x[k], y[k])}` : "";
 }
 
 export default function Editor({
-  screen,
-  slidy,
-  media,
-  mediaDostupne,
+  screen, slidy, media: mediaZoServera, mediaDostupne,
 }: {
   screen: Screen;
   slidy: Slide[];
   media: MediaFile[];
   mediaDostupne: boolean;
 }) {
-  const [name, setName] = useState(screen.name);
-  const [orientation, setOrientation] = useState<Orientation>(screen.orientation);
-  const [rotation, setRotation] = useState<Rotation>(screen.rotation);
-  const [menuPhotos, setMenuPhotos] = useState(screen.menuPhotos);
-  const [items, setItems] = useState<PlaylistItem[]>(screen.items);
-  const [slug, setSlug] = useState(screen.slug);
+  const [navrh, setNavrh] = useState<Navrh>({
+    name: screen.name, orientation: screen.orientation, rotation: screen.rotation, items: screen.items,
+  });
+  const { items, orientation } = navrh;
+  const [vybrany, setVybrany] = useState(0);
+  const [karta, setKarta] = useState<Karta>(screen.items.length ? "obsah" : "tv");
+  const [hraj, setHraj] = useState(false);
+  const [media, setMedia] = useState(mediaZoServera);
+  const [menu, setMenu] = useState<MenuData | null>(null);
+  const [okno, setOkno] = useState<"" | "sled" | "polozka" | "pas">("");
+  const it = items[vybrany] as PlaylistItem | undefined;
 
-  /* Ukladanie: `ulozeny` je odtlačok toho, čo naozaj leží na serveri. */
-  const [ulozeny, setUlozeny] = useState(() =>
-    odtlacok(
-      screen.name,
-      screen.orientation,
-      screen.rotation,
-      screen.menuPhotos,
-      screen.items,
-    ),
+  /* ---- zmeny a krok späť ---- */
+
+  const historia = useRef<Navrh[]>([]);
+  const poslednaZmena = useRef({ kluc: "", cas: 0 });
+  const [maSpat, setMaSpat] = useState(false);
+  const navrhRef = useRef(navrh);
+  navrhRef.current = navrh;
+
+  /** `kluc` spája rýchle zmeny toho istého (ťahanie posuvníka) do jedného kroku */
+  const zmen = useCallback((f: (n: Navrh) => Navrh, kluc = "") => {
+    const teraz = Date.now();
+    const p = poslednaZmena.current;
+    if (!kluc || p.kluc !== kluc || teraz - p.cas > 800) {
+      historia.current = [...historia.current.slice(-49), navrhRef.current];
+      setMaSpat(true);
+    }
+    poslednaZmena.current = { kluc, cas: teraz };
+    const novy = f(navrhRef.current);
+    navrhRef.current = novy;
+    setNavrh(novy);
+  }, []);
+
+  const spat = useCallback(() => {
+    const n = historia.current.pop();
+    if (!n) return;
+    poslednaZmena.current = { kluc: "", cas: 0 };
+    setMaSpat(historia.current.length > 0);
+    setNavrh(n);
+    setVybrany((i) => Math.max(0, Math.min(i, n.items.length - 1)));
+  }, []);
+
+  const zmenPolozku = useCallback(
+    (index: number, z: Partial<PlaylistItem>) => {
+      const id = navrhRef.current.items[index]?.id;
+      if (!id) return;
+      setHraj(false);
+      zmen(
+        (n) => ({ ...n, items: n.items.map((x) => (x.id === id ? { ...x, ...z } : x)) }),
+        `${id}:${rozdiel(navrhRef.current.items[index], { ...navrhRef.current.items[index], ...z })}`,
+      );
+    },
+    [zmen],
   );
-  const [uklada, setUklada] = useState(false);
-  const [uloziloSa, setUloziloSa] = useState(false);
-  const [chybaUloz, setChybaUloz] = useState("");
-  const neulozene =
-    odtlacok(name, orientation, rotation, menuPhotos, items) !== ulozeny;
+  const zmenIt = useCallback((z: Partial<PlaylistItem>) => zmenPolozku(vybrany, z), [zmenPolozku, vybrany]);
 
-  /* Zoznam médií prišiel zo servera, ale po nahratí alebo zmazaní si ho
-     ťaháme znova z `/api/admin/media` — bez toho by sa nový súbor ukázal až
-     po obnovení stránky. */
-  const [mediaZoznam, setMediaZoznam] = useState<MediaFile[]>(media);
-  const [nahravam, setNahravam] = useState(false);
-  const [mediaStav, setMediaStav] = useState("");
-  const vyberSuboru = useRef<HTMLInputElement>(null);
+  /* ---- ukladanie ---- */
 
-  function novyId() {
-    return `${Date.now()}-${Math.round(Math.random() * 1e6)}`;
-  }
+  const [ulozeny, setUlozeny] = useState(() => JSON.stringify(navrh));
+  const [stav, setStav] = useState<"" | "uklada" | "hotovo">("");
+  const [chyba, setChyba] = useState("");
+  const neulozene = JSON.stringify(navrh) !== ulozeny;
 
-  function pridajMenu() {
-    setItems((z) => [
-      ...z,
-      // `repeats` a `slideId` nesie každá položka, aby typ sedel; využije ich
-      // len video, resp. slide
-      { id: novyId(), kind: "menu", mediaPath: "", durationS: 30, transition: "fade", repeats: 1, slideId: "" },
-    ]);
-  }
-
-  function pridajVlastnySlide(s: Slide) {
-    setItems((z) => [
-      ...z,
-      {
-        id: novyId(),
-        kind: "slide",
-        mediaPath: "",
-        slideId: s.id,
-        durationS: 10,
-        transition: "fade",
-        repeats: 1,
-      },
-    ]);
-  }
-
-  function pridajMedium(m: MediaFile) {
-    setItems((z) => [
-      ...z,
-      {
-        id: novyId(),
-        kind: m.kind,
-        // do sledu ide VEREJNÁ adresa, nie názov v buckete — televízor si
-        // súbor ťahá priamo zo Supabase, bez nášho servera medzi tým
-        mediaPath: m.url,
-        // Pri videu sa `durationS` nepoužíva (prehrávač počíta prehratia),
-        // necháme tam ale rozumnú hodnotu pre prípad, že by sa položka
-        // niekedy prepla na iný typ.
-        durationS: m.kind === "video" ? 15 : 10,
-        transition: "fade",
-        // nové video sa štandardne prehrá raz a ide sa ďalej
-        repeats: 1,
-        // médium z knižnice nikdy nie je slide
-        slideId: "",
-      },
-    ]);
-  }
-
-  async function obnovMedia() {
-    const r = await fetch("/api/admin/media", { cache: "no-store" });
-    if (!r.ok) return;
-    setMediaZoznam((await r.json()) as MediaFile[]);
-  }
-
-  /* Dlaždica „+ Nahrať" otvorí výber súboru a nahráva sa hneď po výbere —
-     dvojkrokové „vyber a potom stlač Nahrať" klienta zbytočne zdržiavalo. */
-  async function nahraj(subor: File) {
-    setNahravam(true);
-    setMediaStav(`Nahrávam ${citatelnyNazov(subor.name)}…`);
-
-    const telo = new FormData();
-    telo.append("file", subor);
-
-    try {
-      const r = await fetch("/api/admin/media", { method: "POST", body: telo });
-      const data = (await r.json()) as MediaFile & { error?: string };
-      if (!r.ok) {
-        setMediaStav(data.error ?? "Súbor sa nepodarilo nahrať");
-        return;
-      }
-      await obnovMedia();
-      setMediaStav(`Nahraté: ${citatelnyNazov(data.name)}`);
-    } catch {
-      setMediaStav("Nahrávanie zlyhalo — skús to znova");
-    } finally {
-      // Pole vyprázdnime, nech sa ten istý súbor dá vybrať znova.
-      if (vyberSuboru.current) vyberSuboru.current.value = "";
-      setNahravam(false);
-    }
-  }
-
-  async function zmazMedium(m: MediaFile) {
-    if (!confirm(`Naozaj zmazať ${citatelnyNazov(m.name)}? Zo sledu treba položku odobrať zvlášť.`)) {
-      return;
-    }
-
-    setMediaStav(`Mažem ${citatelnyNazov(m.name)}…`);
-    try {
-      const r = await fetch(
-        `/api/admin/media?path=${encodeURIComponent(m.path)}`,
-        { method: "DELETE" },
-      );
-      if (!r.ok) {
-        const data = (await r.json().catch(() => ({}))) as { error?: string };
-        setMediaStav(data.error ?? "Súbor sa nepodarilo zmazať");
-        return;
-      }
-      await obnovMedia();
-      setMediaStav(`Zmazané: ${citatelnyNazov(m.name)}`);
-    } catch {
-      setMediaStav("Mazanie zlyhalo — skús to znova");
-    }
-  }
-
-  function odober(id: string) {
-    setItems((z) => z.filter((i) => i.id !== id));
-  }
-
-  /** presun položky z indexu `od` na index `na` (nie výmena — ťahanie sa
-   *  musí správať ako vsunutie medzi susedov) */
-  function presun(od: number, na: number) {
-    setItems((z) => {
-      if (od === na || od < 0 || na < 0 || od >= z.length || na >= z.length) return z;
-      const kopia = [...z];
-      const [vybrata] = kopia.splice(od, 1);
-      kopia.splice(na, 0, vybrata);
-      return kopia;
-    });
-  }
-
-  function posun(i: number, o: number) {
-    presun(i, i + o);
-  }
-
-  function trvanie(id: string, s: number) {
-    setItems((z) => z.map((i) => (i.id === id ? { ...i, durationS: s } : i)));
-  }
-
-  function prechod(id: string, t: Transition) {
-    setItems((z) => z.map((i) => (i.id === id ? { ...i, transition: t } : i)));
-  }
-
-  function opakovania(id: string, n: number) {
-    setItems((z) => z.map((i) => (i.id === id ? { ...i, repeats: n } : i)));
-  }
-
-  /* ------------------------------------------------------------------ *
-   * Ťahanie položiek sledu.
-   *
-   * Zámerne cez pointer events, NIE cez HTML5 drag-and-drop — ten na dotyku
-   * nefunguje. Úchyt má `touch-action: none`, takže prst pri ťahaní neroluje
-   * stránku, a `setPointerCapture` drží ďalšie udalosti na úchyte aj vtedy,
-   * keď prst zíde mimo neho.
-   * ------------------------------------------------------------------ */
-
-  const sledRef = useRef<HTMLUListElement>(null);
-  const [tah, setTah] = useState<Tah | null>(null);
-  /* Rozstup riadkov meriame RAZ na začiatku ťahania. Počas ťahania sa riadky
-     posúvajú transformom, takže ich živé rozmery by lietali. */
-  const pocet = useRef(0);
-  const zaciatokY = useRef(0);
-
-  function zacniTah(e: React.PointerEvent<HTMLButtonElement>, index: number) {
-    // pravé tlačidlo myši ťahanie nespúšťa
-    if (e.pointerType === "mouse" && e.button !== 0) return;
-    const zoznam = sledRef.current;
-    if (!zoznam) return;
-
-    const riadky = Array.from(zoznam.children) as HTMLElement[];
-    const miery = riadky.map((r) => r.getBoundingClientRect());
-    if (miery.length < 2) return; // jedna položka sa preskladať nedá
-
-    pocet.current = miery.length;
-    zaciatokY.current = e.clientY;
-    // krok = rozstup dvoch susedných riadkov (výška aj s medzerou pod ňou)
-    const krok = Math.max(1, miery[1].top - miery[0].top);
-
-    e.currentTarget.setPointerCapture(e.pointerId);
-    e.preventDefault(); // na myši zabráni označovaniu textu
-    setTah({ od: index, na: index, dy: 0, krok });
-  }
-
-  function pokracujTah(e: React.PointerEvent<HTMLButtonElement>) {
-    setTah((t) => {
-      if (!t) return t;
-      const dy = e.clientY - zaciatokY.current;
-      /* Riadky sledu sú rovnako vysoké (názov sa neláme, ovládanie má pevnú
-         výšku), takže cieľový index je jednoduchý podiel. Zaokrúhľovanie
-         znamená, že sa poradie preklopí už po polovici riadka — porovnávanie
-         stredov by si vyžiadalo celý riadok a ťahanie by pôsobilo lenivo. */
-      const na = Math.min(
-        pocet.current - 1,
-        Math.max(0, t.od + Math.round(dy / t.krok)),
-      );
-      return { ...t, dy, na };
-    });
-  }
-
-  function ukonciTah(e: React.PointerEvent<HTMLButtonElement>, pustit: boolean) {
-    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    }
-    if (!tah) return;
-    if (pustit) presun(tah.od, tah.na);
-    setTah(null);
-  }
-
-  /** o koľko je riadok `i` posunutý, kým sa ťahá */
-  function posunRiadka(i: number): string | undefined {
-    if (!tah) return undefined;
-    if (i === tah.od) return `translateY(${tah.dy}px)`;
-    if (tah.od < tah.na && i > tah.od && i <= tah.na) return `translateY(${-tah.krok}px)`;
-    if (tah.od > tah.na && i >= tah.na && i < tah.od) return `translateY(${tah.krok}px)`;
-    return "translateY(0px)";
-  }
-
-  /* --------------------------------------------------------- ukladanie --- */
-
-  async function uloz() {
-    setUklada(true);
-    setChybaUloz("");
-    const posielane = { name, orientation, rotation, menuPhotos, items };
+  const uloz = useCallback(async () => {
+    const posielane = navrhRef.current;
+    if (!posielane.name.trim()) return setChyba("TV potrebuje názov");
+    setStav("uklada");
+    setChyba("");
     try {
       const r = await fetch(`/api/admin/screens/${screen.id}`, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
         body: JSON.stringify(posielane),
       });
-      const data = await r.json();
-      if (!r.ok) {
-        setChybaUloz(data.error ?? "Nepodarilo sa uložiť");
-        return;
-      }
-      setSlug((data as Screen).slug); // adresa sa nemení, len si držíme pravdu zo servera
-      setUlozeny(
-        odtlacok(
-          posielane.name,
-          posielane.orientation,
-          posielane.rotation,
-          posielane.menuPhotos,
-          posielane.items,
-        ),
-      );
-      setUloziloSa(true);
-    } catch {
-      setChybaUloz("Server neodpovedal — skús to znova");
-    } finally {
-      setUklada(false);
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.error);
+      setUlozeny(JSON.stringify(posielane));
+      setStav("hotovo");
+    } catch (e) {
+      setStav("");
+      setChyba((e as Error).message || "Uloženie zlyhalo, skús to znova");
     }
+  }, [screen.id]);
+
+  useEffect(() => {
+    const klaves = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey)) return;
+      if (e.key === "s") { e.preventDefault(); uloz(); }
+      // v textovom poli patrí krok späť písaniu, nie editoru
+      const pole = e.target as HTMLElement;
+      const pise = pole.matches?.("input[type=text], input[type=number]");
+      if (e.key === "z" && !e.shiftKey && !pise) { e.preventDefault(); spat(); }
+    };
+    window.addEventListener("keydown", klaves);
+    return () => window.removeEventListener("keydown", klaves);
+  }, [uloz, spat]);
+
+  useEffect(() => {
+    if (!neulozene) return;
+    const varuj = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", varuj);
+    return () => window.removeEventListener("beforeunload", varuj);
+  }, [neulozene]);
+
+  /* ---- menu z ChoiceQR kvôli zoznamu kategórií ---- */
+
+  useEffect(() => {
+    fetch("/api/menu").then((r) => (r.ok ? r.json() : null)).then(setMenu).catch(() => {});
+  }, []);
+
+  /* ---- náhľad ---- */
+
+  const ram = useRef<HTMLIFrameElement>(null);
+  const slidyPodlaId = useMemo(() => Object.fromEntries(slidy.map((s) => [s.id, s])), [slidy]);
+  /** ukážka prechodu: na chvíľu sa ukáže susedná položka a z nej sa prejde späť */
+  const [zoSuseda, setZoSuseda] = useState<number | null>(null);
+
+  const stavNahladu = useMemo<StavNahladu>(
+    () => ({
+      screen: {
+        ...screen, ...navrh,
+        // sused nabehne bez vlastného prechodu, nech vidno len ten skúšaný
+        items: zoSuseda === null ? items : items.map((x, i) => (i === zoSuseda ? { ...x, transition: "none" } : x)),
+      },
+      slides: slidyPodlaId,
+      index: zoSuseda ?? vybrany,
+      hraj,
+    }),
+    [screen, navrh, items, slidyPodlaId, vybrany, hraj, zoSuseda],
+  );
+  const stavRef = useRef(stavNahladu);
+  stavRef.current = stavNahladu;
+  const posli = useCallback(() => {
+    const s: DoNahladu = { typ: "stav", stav: stavRef.current };
+    ram.current?.contentWindow?.postMessage(s, window.location.origin);
+  }, []);
+  useEffect(posli, [posli, stavNahladu]);
+
+  useEffect(() => {
+    const prijmi = (e: MessageEvent<ZNahladu>) => {
+      if (e.origin !== window.location.origin || e.source !== ram.current?.contentWindow) return;
+      const s = e.data;
+      if (s.typ === "pripraveny") posli();
+      if (s.typ === "index" && stavRef.current.hraj) setVybrany(s.index);
+      if (s.typ === "orez") {
+        const i = stavRef.current.index;
+        const p = navrhRef.current.items[i];
+        if (!p) return;
+        const { x, y, zoom } = s;
+        if (s.kde === "pas" && p.pas) zmenPolozku(i, { pas: { ...p.pas, orez: { ...p.pas.orez, x, y, zoom } } });
+        if (s.kde === "polozka") zmenPolozku(i, { orez: { ...(p.orez ?? OREZ_POVODNY), x, y, zoom } });
+      }
+    };
+    window.addEventListener("message", prijmi);
+    return () => window.removeEventListener("message", prijmi);
+  }, [posli, zmenPolozku]);
+
+  const casovac = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (casovac.current) clearTimeout(casovac.current); }, []);
+  function ukazPrechod() {
+    if (navrhRef.current.items.length < 2) return;
+    setHraj(false);
+    setZoSuseda(vybrany === 0 ? navrhRef.current.items.length - 1 : vybrany - 1);
+    if (casovac.current) clearTimeout(casovac.current);
+    casovac.current = setTimeout(() => setZoSuseda(null), 700);
   }
 
-  /* Pri vlastnom médiu je `mediaPath` dlhá adresa do Supabase — v slede by
-     zabrala celý riadok. Ukážeme radšej názov súboru. */
-  const nazov = (i: PlaylistItem) =>
-    i.kind === "menu"
-      ? "Menu (živé z ChoiceQR)"
-      : i.kind === "slide"
-        ? (slidy.find((s) => s.id === i.slideId)?.name ?? "Zmazaný slide")
-        : (citatelnyNazov(mediaZoznam.find((m) => m.url === i.mediaPath)?.name) ??
-          i.mediaPath);
+  /* ---- sled ---- */
+
+  function vyber(i: number) {
+    setHraj(false);
+    setZoSuseda(null);
+    setVybrany(i);
+    if (karta === "tv") setKarta("obsah");
+  }
+  function pridaj(p: PlaylistItem) {
+    setHraj(false);
+    zmen((n) => ({ ...n, items: [...n.items, p] }));
+    setVybrany(navrhRef.current.items.length - 1);
+    setKarta("obsah");
+    setOkno("");
+  }
+  function odober(i: number) {
+    zmen((n) => ({ ...n, items: n.items.filter((_, k) => k !== i) }));
+    setVybrany((v) => Math.max(0, Math.min(v > i ? v - 1 : v, navrhRef.current.items.length - 1)));
+  }
+  function presun(od: number, na: number) {
+    if (na < 0 || na >= items.length || od === na) return;
+    zmen((n) => {
+      const z = [...n.items];
+      z.splice(na, 0, ...z.splice(od, 1));
+      return { ...n, items: z };
+    });
+    setVybrany(na);
+  }
+
+  function vybralMedium(m: MediaFile) {
+    if (okno === "sled") {
+      return pridaj({
+        id: novyId(), kind: m.kind, mediaPath: m.url, durationS: 10,
+        transition: "fade", repeats: 1, slideId: "", orez: OREZ_NOVY,
+      });
+    }
+    // nový súbor má inú dĺžku aj pomer strán, starý strih a posun by nesedeli
+    if (okno === "polozka") zmenIt({ kind: m.kind, mediaPath: m.url, orez: OREZ_NOVY });
+    if (okno === "pas" && it?.pas) {
+      zmenIt({ pas: { ...it.pas, kind: m.kind, mediaPath: m.url, orez: OREZ_NOVY } });
+    }
+    setOkno("");
+  }
+
+  /* Ťahanie dlaždíc sledu. Pointer events, nie HTML5 drag — ten na dotyku
+     nefunguje. Dlaždice sú rovnako široké, takže cieľ je obyčajný podiel. */
+  const pas = useRef<HTMLOListElement>(null);
+  const [tah, setTah] = useState<{ od: number; na: number; dx: number; krok: number } | null>(null);
+  const start = useRef(0);
+  function zacni(e: React.PointerEvent<HTMLElement>, i: number) {
+    if (e.button !== 0 || items.length < 2) return;
+    const d = pas.current!.children;
+    start.current = e.clientX;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setTah({ od: i, na: i, dx: 0, krok: d[1].getBoundingClientRect().left - d[0].getBoundingClientRect().left });
+  }
+  function hyb(e: React.PointerEvent) {
+    const dx = e.clientX - start.current;
+    setTah((t) => t && { ...t, dx, na: Math.min(items.length - 1, Math.max(0, t.od + Math.round(dx / t.krok))) });
+  }
+  function pusti(uloz: boolean) {
+    if (tah && uloz) presun(tah.od, tah.na);
+    setTah(null);
+  }
+  const posunutie = (i: number) => {
+    if (!tah) return undefined;
+    if (i === tah.od) return `translateX(${tah.dx}px)`;
+    if (i > tah.od && i <= tah.na) return `translateX(${-tah.krok}px)`;
+    if (i < tah.od && i >= tah.na) return `translateX(${tah.krok}px)`;
+    return "translateX(0)";
+  };
+
+  const nazov = (p: PlaylistItem) =>
+    p.kind === "menu" ? "Menu"
+    : p.kind === "slide" ? (slidyPodlaId[p.slideId]?.name ?? "Zmazaný slide")
+    : citatelnyNazov(p.mediaPath);
+  const trvanie = (p: PlaylistItem) =>
+    items.length < 2 ? "stále" : p.kind === "video" ? `${p.repeats}× prehrať` : `${p.durationS} s`;
+
+  const [adresa, setAdresa] = useState(`/tv/${screen.slug}`);
+  const [skopirovane, setSkopirovane] = useState(false);
+  useEffect(() => setAdresa(`${location.origin}/tv/${screen.slug}`), [screen.slug]);
+  async function kopiruj() {
+    await navigator.clipboard?.writeText(adresa).catch(() => {});
+    setSkopirovane(true);
+    setTimeout(() => setSkopirovane(false), 2000);
+  }
 
   return (
-    <>
-      <header className="hlavicka">
-        <h1>
-          {screen.name}
-          <span className="hlavicka__popis">Úprava obrazovky</span>
-        </h1>
-        <Link className="tl tl--tmave tl--male" href="/admin">
-          ← Zoznam
+    <div className="siroky studio">
+      <header className="studio__lista">
+        <Link className="tl tl--tmave" href="/admin"
+          onClick={(e) => { if (neulozene && !confirm("Zmeny nie sú uložené. Odísť bez uloženia?")) e.preventDefault(); }}>
+          Späť
         </Link>
+        <h1>{navrh.name || "Bez názvu"}</h1>
+        <div className="studio__akcie">
+          <span className="studio__stav" role="status">
+            {chyba ? <b className="zle">{chyba}</b>
+              : stav === "uklada" ? "Ukladám…"
+              : neulozene ? "Neuložené zmeny"
+              : stav === "hotovo" ? "Uložené, TV sa zmení do 15 sekúnd" : ""}
+          </span>
+          <button type="button" className="tl tl--tmave" disabled={!maSpat} onClick={spat}>Krok späť</button>
+          <button type="button" className="tl tl--hlavne" disabled={!neulozene || stav === "uklada"} onClick={uloz}>Uložiť</button>
+        </div>
       </header>
 
-      {/* ------------------------------------------------- nastavenia --- */}
-      <section className="karta" style={{ "--i": 0 } as React.CSSProperties}>
-        <h3>Nastavenia obrazovky</h3>
-        <div className="nastavenia">
-          <label className="pole">
-            <span className="pole__popis">Názov</span>
-            <input
-              type="text"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-            />
-          </label>
-          <label className="pole">
-            <span className="pole__popis">Orientácia</span>
-            <span className="odznak">
-              <select
-                value={orientation}
-                onChange={(e) => {
-                  const nova = e.target.value as Orientation;
-                  setOrientation(nova);
-                  setRotation(otocenieK(nova));
-                }}
-              >
-                <option value="landscape">na šírku</option>
-                <option value="portrait">na výšku</option>
-              </select>
-            </span>
-          </label>
-          {/* Otočenie má zmysel len na výšku — doska na šírku sedí v okne
-              televízora tak, ako je. */}
-          {orientation === "portrait" && (
-            <label className="pole">
-              <span className="pole__popis">Otočenie obrazu</span>
-              <span className="odznak">
-                <select
-                  value={rotation}
-                  onChange={(e) => setRotation(e.target.value as Rotation)}
-                >
-                  {OTOCENIA.map((o) => (
-                    <option key={o.hodnota} value={o.hodnota}>
-                      {o.popis}
-                    </option>
-                  ))}
-                </select>
-              </span>
-              {/* `pole__popis` je verzálkový popis poľa, na vetu sa nehodí —
-                  vysvetlenie preto ide tichým textom, ako inde v adminovi. */}
-              <span className="ticho" style={{ display: "block", marginTop: "0.4rem" }}>
-                Televízor zavesený na výšku posiela obraz na šírku, preto
-                otáčame stránku. Keď je obraz hore nohami, prepni na druhú
-                stranu.
-              </span>
-            </label>
-          )}
-        </div>
-        {/* Fotky má len doska na šírku — tá na výšku je bez nich vždy. */}
-        {orientation === "landscape" && (
-          <label className="pole pole--zaskrtavacie" style={{ marginTop: "0.9rem" }}>
-            <input
-              type="checkbox"
-              checked={menuPhotos}
-              onChange={(e) => setMenuPhotos(e.target.checked)}
-            />
-            <span>
-              Fotky jedál v menu
-              <span className="pole__rada">
-                Bez fotiek má menu väčšie písmo a lepšie sa číta z diaľky.
-                S fotkami je písmo menšie, lebo fotky zaberú miesto.
-              </span>
-            </span>
-          </label>
-        )}
-        <p className="adresa">
-          <span className="adresa__text">/tv/{slug}</span>
-          <span className="ticho">adresa sa premenovaním nemení</span>
-          <a
-            className="tl tl--ticho tl--male"
-            href={`/tv/${slug}`}
-            target="_blank"
-            rel="noopener"
-          >
-            Otvoriť
-          </a>
-        </p>
-      </section>
-
-      {/* ------------------------------------------------------- sled --- */}
-      <section className="karta" style={{ "--i": 1 } as React.CSSProperties}>
-        <h2>Sled na obrazovke</h2>
-        {items.length === 0 ? (
-          <p className="ticho" style={{ marginTop: "0.6rem" }}>
-            Sled je prázdny — obrazovka zatiaľ nič neukáže. Pridaj niečo nižšie.
-          </p>
-        ) : (
-          <>
-            <p className="ticho" style={{ marginTop: "0.35rem" }}>
-              Trvanie a prechod sa nastavujú tu — prechod je to, AKO položka
-          priletí a odletí. Čo sa deje na slide, kým svieti, si vyberieš
-          v Slidoch ako animáciu.
-        </p>
-        <p className="ticho">
-          Poradie zmeníš ťahaním za úchyt ⠿ alebo šípkami.
-            </p>
-            <ul className="sled" ref={sledRef}>
-              {items.map((i, index) => (
-                <li
-                  className={
-                    tah?.od === index ? "sled__riadok sled__riadok--tahany" : "sled__riadok"
-                  }
-                  key={i.id}
-                  style={{ transform: posunRiadka(index) }}
-                >
-                  <button
-                    type="button"
-                    className="sled__uchyt"
-                    aria-label={`Presunúť položku ${index + 1}`}
-                    title="Ťahaním zmeníš poradie"
-                    onPointerDown={(e) => zacniTah(e, index)}
-                    onPointerMove={pokracujTah}
-                    onPointerUp={(e) => ukonciTah(e, true)}
-                    onPointerCancel={(e) => ukonciTah(e, false)}
-                  >
-                    ⠿
-                  </button>
-
-                  <div className="sled__telo">
-                    <div className="sled__hlava">
-                      <span className="sled__poradie">{index + 1}</span>
-                      <span className="sled__nazov" title={nazov(i)}>
-                        {nazov(i)}
-                      </span>
-                      <button
-                        type="button"
-                        className="sled__x"
-                        aria-label={`Odobrať položku ${index + 1} zo sledu`}
-                        onClick={() => odober(i.id)}
-                      >
-                        ×
-                      </button>
-                    </div>
-
-                    <div className="sled__ovladanie">
-                      {/* Pri videu sú sekundy na nič — nikto nevie, koľko klip
-                          trvá. Zadáva sa preto počet prehratí a prehrávač si
-                          počká, kým klip dohrá. Pri menu a obrázku zostávajú
-                          sekundy. */}
-                      {i.kind === "video" ? (
-                        <span className="sled__cislo">
-                          <input
-                            type="number"
-                            min={1}
-                            max={20}
-                            aria-label={`Počet prehratí položky ${index + 1}`}
-                            title="koľkokrát sa klip prehrá"
-                            value={i.repeats}
-                            onChange={(e) => opakovania(i.id, Number(e.target.value))}
-                          />
-                          <span className="sled__jednotka" title="koľkokrát sa klip prehrá">
-                            ×
-                          </span>
-                        </span>
-                      ) : (
-                        <span className="sled__cislo">
-                          <input
-                            type="number"
-                            min={3}
-                            max={3600}
-                            aria-label={`Trvanie položky ${index + 1} v sekundách`}
-                            value={i.durationS}
-                            onChange={(e) => trvanie(i.id, Number(e.target.value))}
-                          />
-                          <span className="sled__jednotka">s</span>
-                        </span>
-                      )}
-
-                      <select
-                        className="sled__prechod"
-                        aria-label={`Prechod položky ${index + 1}`}
-                        value={i.transition}
-                        onChange={(e) => prechod(i.id, e.target.value as Transition)}
-                      >
-                        {prechodyPre(i.kind).map((p) => (
-                          <option key={p.hodnota} value={p.hodnota}>
-                            {p.popis}
-                          </option>
-                        ))}
-                      </select>
-
-                      {/* Šípky zostávajú ako druhá cesta — na telefóne
-                          s dlhším zoznamom je ťahanie otrava. */}
-                      <span className="sled__sipky">
-                        <button
-                          type="button"
-                          className="sled__sipka"
-                          aria-label={`Posunúť položku ${index + 1} vyššie`}
-                          onClick={() => posun(index, -1)}
-                          disabled={index === 0}
-                        >
-                          ↑
-                        </button>
-                        <button
-                          type="button"
-                          className="sled__sipka"
-                          aria-label={`Posunúť položku ${index + 1} nižšie`}
-                          onClick={() => posun(index, 1)}
-                          disabled={index === items.length - 1}
-                        >
-                          ↓
-                        </button>
-                      </span>
-                    </div>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-      </section>
-
-      {/* --------------------------------------------- zdroje do sledu --- */}
-      {/* JEDNA spoločná sekcia. Menu, ukážkové slidy aj nahraté médiá sú
-          v tej istej mriežke — klient nemá chodiť po troch miestach. */}
-      <section className="karta" style={{ "--i": 2 } as React.CSSProperties}>
-        <h2>Pridať do sledu</h2>
-        <p className="ticho" style={{ marginTop: "0.35rem" }}>
-          Ťuknutím sa položka pridá na koniec sledu.
-        </p>
-
-        <p className="zdroje__nadpis">Živé menu</p>
-        <div className="mriezka">
-          <button type="button" className="dlazdica dlazdica--menu" onClick={pridajMenu}>
-            <span className="dlazdica__znak">MENU</span>
-            <span className="dlazdica__popis">živé z ChoiceQR</span>
-          </button>
-
-        </div>
-
-        {slidy.length > 0 && <p className="zdroje__nadpis">Moje slidy</p>}
-        <div className="mriezka">
-          {slidy.map((s) => (
-            <button
-              key={s.id}
-              className="dlazdica dlazdica--slide"
-              onClick={() => pridajVlastnySlide(s)}
-              title={s.name}
-            >
-              <span className="dlazdica__stitok">SLIDE</span>
-              <span className="dlazdica__nazov">{s.name}</span>
-            </button>
-          ))}
-
-        </div>
-
-        <p className="zdroje__nadpis">Nahraté súbory</p>
-        <div className="mriezka">
-          {mediaZoznam.map((m) => (
-            <div className="dlazdica" key={m.path}>
-              <button
-                type="button"
-                className="dlazdica__plocha"
-                onClick={() => pridajMedium(m)}
-                title={citatelnyNazov(m.name)}
-              >
-                <span
-                  className={
-                    m.kind === "image"
-                      ? "dlazdica__obraz"
-                      : "dlazdica__obraz dlazdica__obraz--video"
-                  }
-                >
-                  {m.kind === "image" ? (
-                    /* eslint-disable-next-line @next/next/no-img-element */
-                    <img src={m.url} alt="" />
-                  ) : (
-                    /* Video náhľad nekreslíme — prehliadač by si stiahol celý
-                       súbor. Stačí ikona, že ide o video. */
-                    <span aria-hidden="true">▶</span>
-                  )}
-                </span>
-                <span className="dlazdica__popis">
-                  {citatelnyNazov(m.name)}
-                  <span className="dlazdica__vaha">{vMB(m.sizeB)}</span>
-                </span>
-              </button>
-              <button
-                type="button"
-                className="dlazdica__zmaz"
-                aria-label={`Zmazať súbor ${citatelnyNazov(m.name)}`}
-                title="Zmazať súbor z úložiska"
-                onClick={() => zmazMedium(m)}
-              >
-                ×
-              </button>
+      <div className="studio__plocha">
+        <section className={`studio__nahlad studio__nahlad--${orientation}`} aria-label="Náhľad">
+          <Ramik key={orientation} orientacia={orientation} src="/nahlad" nazov="Náhľad TV" ramRef={ram} zivy />
+          {items.length === 0 && (
+            <div className="studio__prazdno">
+              <p>Táto TV zatiaľ nič neukazuje.</p>
+              <button type="button" className="tl tl--hlavne" onClick={() => setOkno("sled")}>Pridať obsah</button>
             </div>
-          ))}
-
-          {mediaDostupne && (
-            <button
-              type="button"
-              className="dlazdica dlazdica--nahrat"
-              onClick={() => vyberSuboru.current?.click()}
-              disabled={nahravam}
-            >
-              <span className="dlazdica__znak">+</span>
-              <span className="dlazdica__popis">
-                {nahravam ? "Nahrávam…" : "Nahrať"}
-              </span>
-            </button>
           )}
+        </section>
+
+        <aside className="panel">
+          <div className="panel__karty" role="tablist" aria-label="Nastavenia">
+            {KARTY.map((k) => (
+              <button type="button" role="tab" key={k.hodnota} aria-selected={karta === k.hodnota}
+                disabled={k.hodnota !== "tv" && !it} onClick={() => setKarta(k.hodnota)}>
+                {k.popis}
+              </button>
+            ))}
+          </div>
+          <div className="panel__telo" role="tabpanel" key={`${it?.id}-${karta}`}>
+            {karta === "obsah" && it && (
+              <PanelObsah it={it} sam={items.length < 2} orientacia={orientation} menu={menu}
+                menuPhotos={screen.menuPhotos} zmen={zmenIt}
+                slideNazov={slidyPodlaId[it.slideId]?.name}
+                onVyber={() => setOkno(it.kind === "menu" ? "pas" : "polozka")} />
+            )}
+            {karta === "vzhlad" && it && <PanelVzhlad it={it} menuPhotos={screen.menuPhotos} zmen={zmenIt} />}
+            {karta === "prechod" && it && <PanelPrechod it={it} sam={items.length < 2} zmen={zmenIt} onUkaz={ukazPrechod} />}
+            {(karta === "tv" || !it) && (
+              <section>
+                <h3>Nastavenie TV</h3>
+                <label className="prvok">
+                  <span className="prvok__popis">Názov</span>
+                  <input type="text" maxLength={60} value={navrh.name}
+                    onChange={(e) => { const name = e.target.value; zmen((n) => ({ ...n, name }), "name"); }} />
+                </label>
+                <Prepinac<Orientation> popis="Ako TV visí" hodnota={orientation}
+                  moznosti={[{ hodnota: "portrait", popis: "Na výšku" }, { hodnota: "landscape", popis: "Na šírku" }]}
+                  onZmena={(o) => zmen((n) => ({ ...n, orientation: o, rotation: o === "portrait" ? "right" : "none" }))} />
+                {orientation === "portrait" && (
+                  <>
+                    <Prepinac<Rotation> popis="Otočenie obrazu" hodnota={navrh.rotation}
+                      moznosti={[
+                        { hodnota: "right", popis: "Doprava" },
+                        { hodnota: "left", popis: "Doľava" },
+                        { hodnota: "none", popis: "Neotáčať" },
+                      ]}
+                      onZmena={(rotation) => zmen((n) => ({ ...n, rotation }))} />
+                    <p className="ticho">Keď je obraz na TV hore nohami, prepni na opačnú stranu. TV, ktorá si obraz otočí sama, sa druhýkrát neotočí.</p>
+                  </>
+                )}
+                <div className="prvok">
+                  <span className="prvok__popis">Adresa do prehliadača na TV</span>
+                  <code className="adresa-tv">{adresa}</code>
+                  <div className="dvojica">
+                    <button type="button" className="tl tl--ticho" onClick={kopiruj}>{skopirovane ? "Skopírované" : "Kopírovať"}</button>
+                    <a className="tl tl--ticho" href={`/tv/${screen.slug}`} target="_blank" rel="noopener">Otvoriť</a>
+                  </div>
+                  <p className="ticho">Adresa ostáva rovnaká, aj keď TV premenuješ.</p>
+                </div>
+              </section>
+            )}
+          </div>
+        </aside>
+      </div>
+
+      <section className="sled-pas" aria-label="Sled na TV">
+        <button type="button" className="sled-pas__hraj" disabled={items.length === 0} onClick={() => { setZoSuseda(null); setHraj((h) => !h); }}>
+          <span aria-hidden="true">{hraj ? "❚❚" : "▶"}</span>
+          {hraj ? "Zastaviť" : "Prehrať"}
+        </button>
+        <div className="sled-pas__posun">
+          <ol ref={pas}>
+            {items.map((p, i) => (
+              <li key={p.id} style={{ transform: posunutie(i) }}
+                className={`dl${i === vybrany ? " dl--vybrana" : ""}${tah?.od === i ? " dl--tahana" : ""}`}>
+                <button type="button" className="dl__plocha" aria-current={i === vybrany} onClick={() => vyber(i)}>
+                  <span className={`dl__obraz dl__obraz--${p.kind}`}>
+                    {p.kind === "image" || p.kind === "video" ? <Miniatura kind={p.kind} src={p.mediaPath} /> : p.kind === "menu" ? "Menu" : "Slide"}
+                  </span>
+                  <span className="dl__nazov">{nazov(p)}</span>
+                  <span className="dl__cas">{trvanie(p)}</span>
+                </button>
+                <span className="dl__uchyt" title="Potiahni a zmeň poradie" aria-hidden="true"
+                  onPointerDown={(e) => zacni(e, i)} onPointerMove={hyb}
+                  onPointerUp={() => pusti(true)} onPointerCancel={() => pusti(false)}>⠿</span>
+                <button type="button" className="dl__x" aria-label={`Odobrať ${nazov(p)} zo sledu`} onClick={() => odober(i)}>×</button>
+                {i === vybrany && items.length > 1 && (
+                  <span className="dl__sipky">
+                    <button type="button" aria-label="Posunúť skôr" disabled={i === 0} onClick={() => presun(i, i - 1)}>‹</button>
+                    <button type="button" aria-label="Duplikovať" title="Duplikovať" onClick={() => pridaj({ ...p, id: novyId() })}>⧉</button>
+                    <button type="button" aria-label="Posunúť neskôr" disabled={i === items.length - 1} onClick={() => presun(i, i + 1)}>›</button>
+                  </span>
+                )}
+              </li>
+            ))}
+          </ol>
+          <button type="button" className="sled-pas__pridaj" onClick={() => setOkno("sled")}>
+            <span aria-hidden="true">+</span>Pridať
+          </button>
         </div>
-
-        <input
-          className="skryte-pole"
-          ref={vyberSuboru}
-          type="file"
-          accept="image/jpeg,image/png,image/webp,image/svg+xml,video/mp4"
-          aria-label="Súbor na nahratie"
-          onChange={(e) => {
-            const subor = e.target.files?.[0];
-            if (subor) nahraj(subor);
-          }}
-        />
-
-        {mediaDostupne ? (
-          <>
-            <p className="ticho" style={{ marginTop: "0.8rem" }}>
-              {mediaStav ||
-                "JPEG, PNG, WebP, SVG a MP4, najviac 50 MB. Videá hrajú bez zvuku — televízory automatické prehratie so zvukom nedovolia."}
-            </p>
-            <p className="rozmer-media">
-              <strong>
-                Rozmer pre túto obrazovku: {ROZMER_MEDIA[rotation].rozmer}
-              </strong>{" "}
-              ({ROZMER_MEDIA[rotation].pomer}). Na 4K televízore môžeš dať{" "}
-              {ROZMER_MEDIA[rotation].stvorka}, menšie sa nafúkne.
-              <br />
-              Dôležitý je pomer strán — obraz sa nikdy neoreže, takže pri inom
-              pomere ostanú po stranách prázdne pruhy.
-            </p>
-          </>
-        ) : (
-          <p className="ticho" style={{ marginTop: "0.8rem" }}>
-            Nahrávanie vlastných obrázkov a videí vyžaduje pripojenú databázu.
-          </p>
-        )}
       </section>
 
-      {/* ------------------------------------------------ lepiaca lišta --- */}
-      <div className="lista">
-        {chybaUloz ? (
-          <span className="lista__stav" style={{ color: "var(--a-zla)" }}>
-            {chybaUloz}
-          </span>
-        ) : uklada ? (
-          <span className="lista__stav">Ukladám…</span>
-        ) : neulozene ? (
-          <span className="lista__stav lista__stav--neulozene">
-            Neuložené zmeny
-            <small>Kým neuložíš, na televízii sa nič nezmení.</small>
-          </span>
-        ) : uloziloSa ? (
-          <span className="lista__stav lista__stav--ulozene">
-            Uložené
-            <small>TV sa prispôsobí do 15 sekúnd.</small>
-          </span>
-        ) : (
-          <span className="lista__stav">Všetko uložené</span>
-        )}
-        <button
-          type="button"
-          className="tl tl--hlavne"
-          onClick={uloz}
-          disabled={uklada || !neulozene}
-        >
-          {uklada ? "Ukladám…" : "Uložiť"}
-        </button>
-      </div>
-    </>
+      {okno && (
+        <Kniznica
+          nadpis={okno === "sled" ? "Pridať do sledu" : "Vybrať video alebo obrázok"}
+          lenMedia={okno !== "sled"} media={media} slidy={slidy} dostupne={mediaDostupne}
+          onMedia={vybralMedium} onMenu={() => pridaj(polozkaMenu())}
+          onSlide={(s) => pridaj({ id: novyId(), kind: "slide", mediaPath: "", slideId: s.id, durationS: 10, transition: "fade", repeats: 1 })}
+          onZoznam={setMedia} onZavri={() => setOkno("")}
+        />
+      )}
+    </div>
   );
 }

@@ -1,11 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Board from "@/app/board";
+import BoardSirka from "@/app/board-sirka";
 import BoardPortrait from "@/app/board-portrait";
 import SlideView from "@/app/slides/slide-view";
 import { jeSlidePrazdny } from "@/lib/slides/jedla";
 import type { MenuData } from "@/lib/menu";
+import { ocistiNastavenia, pouziNastavenia } from "@/lib/menu-nastavenia";
+import { Pas, stylOrezu, triedaPozadia } from "./medium";
 import type { PlaylistItem, Screen } from "@/lib/storage/types";
 import type { Slide } from "@/lib/slides/types";
 import "./player.css";
@@ -21,12 +23,54 @@ const TRVANIE_PRECHODU = 1400;
 /** ako často sa TV pýta, či klient niečo nezmenil */
 const DOPYT_MS = 15_000;
 
+/** kľúč, pod ktorým si televízor pamätá posledné dobré nastavenie */
+export const klucZalohy = (slug: string) => `tv-zaloha:${slug}`;
+
+/** od ktorej sekundy sa video hrá */
+const zaciatok = (it?: PlaylistItem) => it?.orez?.od ?? 0;
+
+/**
+ * Živé menu podľa nastavení položky. Samostatný komponent kvôli `useMemo`:
+ * prehrávač sa prekresľuje pri každom prepnutí, menu sa filtrovať nemusí.
+ */
+function MenuPlocha({
+  it,
+  screen,
+  menu,
+}: {
+  it: PlaylistItem;
+  screen: Screen;
+  menu: MenuData;
+}) {
+  const kluc = JSON.stringify(it.menu ?? null);
+  const n = useMemo(
+    () => ocistiNastavenia(JSON.parse(kluc), screen.menuPhotos),
+    [kluc, screen.menuPhotos],
+  );
+  const data = useMemo(() => pouziNastavenia(menu, n), [menu, n]);
+  /* Na výšku sa jedálny lístok skladá inak než na šírku — sekcie idú pod
+     sebou. To isté platí, keď z obrazovky na šírku ukrojí video taký kus,
+     že pre menu ostane skôr štvorec: tri stĺpce by sa tam nezmestili. */
+  const bokom =
+    !!it.pas?.mediaPath && (it.pas.poloha === "vlavo" || it.pas.poloha === "vpravo");
+  const naVysku =
+    screen.orientation === "portrait" || (bokom && (it.pas?.podiel ?? 0) >= 45);
+  return naVysku ? <BoardPortrait data={data} n={n} /> : <BoardSirka data={data} n={n} uzka={bokom} />;
+}
+
 export default function Player({
   initial,
   initialSlides,
+  nahlad,
 }: {
   initial: Screen;
   initialSlides: Record<string, Slide>;
+  /**
+   * Náhľad v adminovi: obrazovka sa mení zvonku, na server sa nepýta a stojí
+   * na zvolenej položke, kým sa nespustí prehrávanie. Inak je to presne ten
+   * istý prehrávač ako na televízore — preto náhľad neklame.
+   */
+  nahlad?: { index: number; hraj: boolean; onIndex: (i: number) => void };
 }) {
   const [screen, setScreen] = useState(initial);
   const [slides, setSlides] = useState(initialSlides);
@@ -46,11 +90,33 @@ export default function Player({
   const dohrate = useRef(false);
 
   const items = screen.items;
-  const maMenu = items.some((i) => i.kind === "menu");
+  // Slidy s jedlami berú ceny z menu tiež — aj keď samo v slede nie je.
+  const maMenu = items.some((i) => i.kind === "menu" || i.kind === "slide");
+  const jeNahlad = !!nahlad;
+  const stoji = !!nahlad && !nahlad.hraj;
+
+  useEffect(() => {
+    if (jeNahlad) setScreen(initial);
+  }, [jeNahlad, initial]);
+  useEffect(() => {
+    if (jeNahlad) setSlides(initialSlides);
+  }, [jeNahlad, initialSlides]);
+
+  /* Posledné dobré nastavenie si televízor odloží. Keby sa reštartoval vo
+     chvíli, keď databáza nebeží, nabehne z neho (viď `zaloha.tsx`). */
+  useEffect(() => {
+    if (jeNahlad) return;
+    try {
+      localStorage.setItem(klucZalohy(screen.slug), JSON.stringify({ screen, slides }));
+    } catch {
+      /* súkromný režim alebo plné úložisko — bez zálohy sa dá žiť */
+    }
+  }, [jeNahlad, screen, slides]);
 
   /* Nastavenia: pýtame sa pravidelne, nech sa zmena z adminu prejaví sama
      a nikto nemusí ísť k TV reštartovať prehliadač. */
   useEffect(() => {
+    if (jeNahlad) return;
     const id = setInterval(async () => {
       try {
         const r = await fetch(`/api/screens/${screen.slug}`, { cache: "no-store" });
@@ -70,28 +136,35 @@ export default function Player({
       }
     }, DOPYT_MS);
     return () => clearInterval(id);
-  }, [screen.slug]);
+  }, [screen.slug, jeNahlad]);
 
   /* Menu ťaháme cez existujúci proxy, ten istý, čo používa produkčná TV.
-     Načítame ho LEN RAZ — Board si ďalej obnovuje sám (má vlastný interval),
-     takže opakovaný dopyt odtiaľto by bol zbytočná prevádzka na každej TV. */
+     Obnovuje sa každých päť minút na JEDNOM mieste pre celý sled — dosky aj
+     slidy tak vždy ukazujú to isté. Kým prvé načítanie nevyjde, skúša sa
+     častejšie, nech TV po výpadku siete neostane päť minút prázdna. */
+  const mameMenu = menu !== null;
   useEffect(() => {
     if (!maMenu) return;
     let zive = true;
-    (async () => {
+    const nacitaj = async () => {
       try {
-        const r = await fetch("/api/menu");
+        const r = await fetch("/api/menu", { cache: "no-store" });
         if (!r.ok) return;
         const d = (await r.json()) as MenuData;
-        if (zive) setMenu(d);
+        // `updatedAt` je iný pri každom dopyte; rovnaké menu nekreslíme znova
+        const bezCasu = (m: MenuData | null) => JSON.stringify({ ...m, updatedAt: "" });
+        if (zive) setMenu((stare) => (bezCasu(stare) === bezCasu(d) ? stare : d));
       } catch {
         /* keď ChoiceQR chvíľu nič nepošle, necháme na obrazovke to staré */
       }
-    })();
+    };
+    if (!mameMenu) nacitaj();
+    const id = setInterval(nacitaj, mameMenu ? 5 * 60_000 : 15_000);
     return () => {
       zive = false;
+      clearInterval(id);
     };
-  }, [maMenu]);
+  }, [maMenu, mameMenu]);
 
   /* Striedanie položiek. Beží podľa trvania práve zobrazenej položky —
      pri videu však podľa počtu prehratí, viď efekt s videami nižšie. */
@@ -100,23 +173,35 @@ export default function Player({
       items
         .map(
           (i) =>
-            `${i.id}:${i.kind}:${i.durationS}:${i.repeats}:${i.transition}:${i.mediaPath}`,
+            `${i.id}:${i.kind}:${i.durationS}:${i.repeats}:${i.transition}:${i.mediaPath}:${i.orez?.od}:${i.orez?.do}`,
         )
         .join(","),
     [items],
   );
 
   useEffect(() => {
-    setIndex(0);
-  }, [podpis]);
+    if (!jeNahlad) setIndex(0);
+  }, [podpis, jeNahlad]);
+
+  /* Náhľad: položku určuje admin; pri prehrávaní mu naopak hlásime, kde sme. */
+  const nahladIndex = nahlad?.index;
+  const hlasIndex = useRef(nahlad?.onIndex);
+  hlasIndex.current = nahlad?.onIndex;
+  useEffect(() => {
+    if (nahladIndex !== undefined) setIndex(nahladIndex);
+  }, [nahladIndex]);
+  useEffect(() => {
+    if (jeNahlad && !stoji) hlasIndex.current?.(index);
+  }, [index, jeNahlad, stoji]);
 
   /** prepne na ďalšiu položku sledu; pri jedinej položke nemá kam */
   const dalsia = useCallback(() => {
+    if (stoji) return;
     setIndex((i) => (items.length < 2 ? i : (i + 1) % items.length));
-  }, [items.length]);
+  }, [items.length, stoji]);
 
   useEffect(() => {
-    if (items.length < 2) return;
+    if (items.length < 2 || stoji) return;
 
     /* Slide, ktorý stojí na jedlách a ani jedno z nich už v ChoiceQR nie je,
        nemá čo ukázať. Preskočíme ho — prázdny rámec cez celú stenu je horší
@@ -150,7 +235,7 @@ export default function Player({
     return () => {
       if (casovac.current) clearTimeout(casovac.current);
     };
-  }, [index, items, podpis, slides, menu]);
+  }, [index, items, podpis, slides, menu, stoji]);
 
   /* Videá: hrá len to, ktoré je práve vidieť, ostatné stoja.
      Prvky <video> pritom ZOSTÁVAJÚ V DOM celý čas — presne ako obrázky.
@@ -165,13 +250,16 @@ export default function Player({
     const aktivna = items[index];
     const aktivne = aktivna?.id;
     const jeVideo = aktivna?.kind === "video";
+    const odchodMs = Math.max(TRVANIE_PRECHODU, (aktivna?.prechodMs ?? 0) + 200);
     const opakovani = Math.max(1, Math.round(aktivna?.repeats ?? 1));
 
     // Nové kolo: počítadlo prehratí ide od nuly a klip od prvého snímku.
     prehratia.current = 0;
     dohrate.current = false;
     const aktivnyPrvok = aktivne ? videa.current.get(aktivne) : undefined;
-    if (jeVideo && aktivnyPrvok) aktivnyPrvok.currentTime = 0;
+    const od = zaciatok(aktivna);
+    if (jeVideo && aktivnyPrvok) aktivnyPrvok.currentTime = od;
+    const nastup = Date.now();
 
     const zrovnaj = () => {
       for (const [id, el] of videa.current) {
@@ -183,12 +271,17 @@ export default function Player({
           // Bez zvuku (`muted`) prehliadače automatické prehratie dovolia;
           // keby ho aj tak odmietli, obrazovka kvôli tomu nesmie spadnúť.
           if (el.paused) el.play().catch(() => {});
-        } else if (!el.paused || el.currentTime !== 0) {
-          el.pause();
+        } else {
+          const kde = zaciatok(items.find((x) => x.id === id));
+          if (!el.paused) el.pause();
+          // Odchádzajúce video stojí na poslednom zábere, kým prechod
+          // neskončí — pretočenie hneď by bolo počas neho vidieť.
+          if (Date.now() - nastup < odchodMs) continue;
+          if (Math.abs(el.currentTime - kde) < 0.05) continue;
           // Návrat na začiatok, nech klip vždy nastúpi od prvého záberu. Súbor
           // je už stiahnutý, takže sa tým nič neťahá znova — je to to isté
           // pretočenie, aké robíme po každom dohraní.
-          el.currentTime = 0;
+          el.currentTime = kde;
         }
       }
     };
@@ -205,22 +298,41 @@ export default function Player({
        príznaku `paused`, nesťahuje sa pri nej nič. */
     const strazca = setInterval(zrovnaj, 250);
 
+    /* Skrátené video (`do`) udalosť `ended` nevyšle, koniec preto strážime
+       sami — po snímkoch, nech neprejde ani kúsok, ktorý klient odstrihol. */
+    const koniec = aktivna?.orez?.do ?? 0;
+    let snimka = 0;
+    if (jeVideo && koniec > 0) {
+      const sleduj = () => {
+        const el = aktivne ? videa.current.get(aktivne) : undefined;
+        if (el && !dohrate.current && el.currentTime >= koniec) dohraloRef.current(el);
+        snimka = requestAnimationFrame(sleduj);
+      };
+      snimka = requestAnimationFrame(sleduj);
+    }
+
     /* POISTKA. Prepnutie ďalej visí na udalosti `ended`. Keby neprišla —
        poškodený súbor, zaseknutý dekodér televízora, uspatá karta — obrazovka
        by na tom videu zostala navždy a klient by o tom vedel až od hostí.
        Preto tu beží záložný časovač na o päť sekúnd dlhšie, než by mal celý
        zadaný počet prehratí trvať; keď dĺžku klipu ešte nepoznáme (metadáta
        nie sú načítané, `duration` je NaN), rátame konzervatívne s minútou. */
-    if (!jeVideo || items.length < 2) return () => clearInterval(strazca);
+    if (!jeVideo || items.length < 2) {
+      return () => {
+        clearInterval(strazca);
+        cancelAnimationFrame(snimka);
+      };
+    }
 
-    const dlzkaS = aktivnyPrvok?.duration;
-    const jednoKoloS = Number.isFinite(dlzkaS) && (dlzkaS as number) > 0
-      ? (dlzkaS as number)
+    const dlzkaS = koniec > 0 ? koniec : aktivnyPrvok?.duration;
+    const jednoKoloS = Number.isFinite(dlzkaS) && (dlzkaS as number) > od
+      ? (dlzkaS as number) - od
       : 60;
     const poistka = setTimeout(dalsia, (opakovani * jednoKoloS + 5) * 1000);
 
     return () => {
       clearInterval(strazca);
+      cancelAnimationFrame(snimka);
       clearTimeout(poistka);
     };
     /* Zámerne `podpis` a nie `items`: dopyt na nastavenia beží každých 15 s
@@ -230,6 +342,34 @@ export default function Player({
        keď sa naozaj zmení obsah. */
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [index, podpis, dalsia]);
+
+  /** aktívne video dohralo jedno kolo */
+  function dohralo(el: HTMLVideoElement) {
+    const it = items[index];
+    if (it?.kind !== "video") return;
+    const potrebne = Math.max(1, Math.round(it.repeats ?? 1));
+    prehratia.current += 1;
+
+    // Pri jedinej položke v slede (a v stojacom náhľade) nie je kam
+    // prepnúť — klip sa teda púšťa dookola.
+    const dookola = items.length < 2 || stoji;
+    if (prehratia.current < potrebne || dookola) {
+      if (dookola) prehratia.current = 0;
+      el.currentTime = zaciatok(it);
+      el.play().catch(() => {});
+      return;
+    }
+
+    // Odhrané. Strážcovi tým povieme, že video už nemá rozbiehať.
+    dohrate.current = true;
+    el.pause();
+    dalsia();
+  }
+  const dohraloRef = useRef(dohralo);
+  dohraloRef.current = dohralo;
+
+  /** pás bez vybraného súboru vidno len v editore, na TV by bol prázdny pruh */
+  const maPas = (it: PlaylistItem) => !!it.pas && (jeNahlad || !!it.pas.mediaPath);
 
   /* Kurzor zmizne, keď sa myš nehýbe — na TV nemá čo robiť. */
   useEffect(() => {
@@ -258,6 +398,8 @@ export default function Player({
 
   /** prechod, podľa ktorého sa práve prepína — určuje ho prichádzajúca položka */
   const prechodTeraz = items[index]?.transition ?? "fade";
+  /** vlastná dĺžka prechodu; platí pre obe položky naraz, inak by sa rozišli */
+  const msTeraz = items[index]?.prechodMs;
 
   /* Prechody ako „vytlačenie" musia hýbať oboma položkami naraz. Odchádzajúca
      preto ešte chvíľu zostáva v obraze s vlastnou triedou — bez toho by
@@ -268,15 +410,17 @@ export default function Player({
     const odisiel = predosly.current;
     predosly.current = index;
     setOdchadzajuci(odisiel);
-    const t = setTimeout(() => setOdchadzajuci(null), TRVANIE_PRECHODU);
+    const t = setTimeout(() => setOdchadzajuci(null), Math.max(TRVANIE_PRECHODU, (msTeraz ?? 0) + 200));
     return () => clearTimeout(t);
+    // Dĺžku berieme pri prepnutí; jej neskoršia zmena prechod nereštartuje.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [index]);
 
   return (
     /* Televízor zavesený na výšku aj tak posiela obraz na šírku, takže o 90°
        musí otočiť samotná stránka. Rámec dostane vymenené rozmery a preklopí
        sa; všetko vnútri si potom počíta veľkosti z neho, nie z okna. */
-    <div className={`ram ram--${screen.rotation}`}>
+    <div className={`ram ram--${jeNahlad ? "none" : screen.rotation}`}>
       <div
         className={`prehravac prehravac--${screen.orientation}${
           bezKurzora ? " prehravac--bez-kurzora" : ""
@@ -303,23 +447,34 @@ export default function Player({
             }`}
             key={it.id}
             aria-hidden={!vidno}
+            style={
+              msTeraz && (vidno || odchadza)
+                ? ({
+                    "--prechod-dlzka": `${msTeraz}ms`,
+                    "--prechod-dlzka-kratka": `${msTeraz}ms`,
+                    "--prelinanie": `${msTeraz}ms`,
+                  } as React.CSSProperties)
+                : undefined
+            }
           >
             {it.kind === "menu" ? (
-              menu ? (
-                /* Na výšku sa jedálny lístok skladá inak než na šírku —
-                   sekcie idú pod sebou a jedlá v nich do dvoch stĺpcov. Sú to
-                   dve samostatné dosky; tá na šírku beží klientovi v prevádzke
-                   a nesmie sa kvôli tejto zmeniť. */
-                screen.orientation === "portrait" ? (
-                  <BoardPortrait initial={menu} />
-                ) : (
-                  <Board initial={menu} fotky={screen.menuPhotos} />
-                )
-              ) : (
-                <p className="prazdne">Menu se načítá…</p>
-              )
+              <div
+                className={`plocha${maPas(it) ? ` plocha--${it.pas!.poloha}` : ""}`}
+                style={{ "--podiel": `${it.pas?.podiel ?? 0}%` } as React.CSSProperties}
+              >
+                {maPas(it) && <Pas pas={it.pas!} hraj={vidno} />}
+                <div className="plocha__menu">
+                  {menu ? (
+                    <MenuPlocha it={it} screen={screen} menu={menu} />
+                  ) : (
+                    <p className="prazdne">Menu se načítá…</p>
+                  )}
+                </div>
+              </div>
             ) : it.kind === "video" ? (
+              <div className={triedaPozadia(it.orez)} data-medium="polozka">
               <video
+                style={stylOrezu(it.orez)}
                 /* Tu sa počítajú prehratia. `loop` na prvku ZÁMERNE NIE JE:
                    s ním prehliadač udalosť `ended` vôbec nevyšle (overené —
                    chodilo len `seeking`) a bez nej by sa nedalo zistiť, koľko
@@ -327,24 +482,7 @@ export default function Player({
                 onEnded={(e) => {
                   // Dohrať môže len to video, ktoré je práve vidieť; ostatné
                   // stoja. Keby predsa prišlo od skrytého, nemá čo počítať.
-                  if (i !== index) return;
-                  const el = e.currentTarget;
-                  const potrebne = Math.max(1, Math.round(it.repeats ?? 1));
-                  prehratia.current += 1;
-
-                  // Pri jedinej položke v slede nie je kam prepnúť — klip sa
-                  // teda púšťa dookola, rovnako ako to predtým robil `loop`.
-                  if (prehratia.current < potrebne || items.length < 2) {
-                    if (items.length < 2) prehratia.current = 0;
-                    el.currentTime = 0;
-                    el.play().catch(() => {});
-                    return;
-                  }
-
-                  // Odhrané. Strážcovi tým povieme, že video už nemá
-                  // rozbiehať.
-                  dohrate.current = true;
-                  dalsia();
+                  if (i === index) dohralo(e.currentTarget);
                 }}
                 ref={(el) => {
                   if (el) videa.current.set(it.id, el);
@@ -357,6 +495,7 @@ export default function Player({
                 playsInline
                 preload="auto"
               />
+              </div>
             ) : it.kind === "slide" ? (
               slides[it.slideId] ? (
                 <SlideView
@@ -367,16 +506,20 @@ export default function Player({
                 />
               ) : null
             ) : (
-              /* eslint-disable-next-line @next/next/no-img-element */
-              <img src={it.mediaPath} alt="" />
+              <div className={triedaPozadia(it.orez)} data-medium="polozka">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={it.mediaPath} alt="" style={stylOrezu(it.orez)} />
+              </div>
             )}
           </div>
           );
         })}
 
-        <button className="celu-obrazovku" onClick={celuObrazovku}>
-          Celá obrazovka
-        </button>
+        {!jeNahlad && (
+          <button className="celu-obrazovku" onClick={celuObrazovku}>
+            Celá obrazovka
+          </button>
+        )}
       </div>
     </div>
   );
