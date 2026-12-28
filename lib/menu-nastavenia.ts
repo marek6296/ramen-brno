@@ -1,4 +1,5 @@
 import type { Dish, Group, MenuData } from "./menu";
+import { ocistiRozlozenie, type Rozlozenie } from "./rozlozenie";
 
 /**
  * Nastavenia menu pre TV z adminu. Žijú pri položke `menu` v slede
@@ -47,6 +48,8 @@ export type MenuNastavenia = {
   poradie: string[];
   /** id skrytých kategórií — nová kategória z ChoiceQR sa teda ukáže sama */
   skryte: string[];
+  /** voľné rozloženie z blokov; chýba = pôvodné automatické */
+  rozlozenie?: Rozlozenie;
 };
 
 export const TEMY: { hodnota: Tema; popis: string; farby: [string, string] }[] = [
@@ -120,7 +123,9 @@ export function ocistiNastavenia(raw: unknown, fotky = false): MenuNastavenia {
   for (const k of Object.keys(ukazat) as (keyof Ukazat)[]) {
     if (typeof r.ukazat?.[k] === "boolean") ukazat[k] = r.ukazat[k];
   }
+  const rozlozenie = ocistiRozlozenie(r.rozlozenie);
   return {
+    ...(rozlozenie ? { rozlozenie } : {}),
     nadpis:
       typeof r.nadpis === "string" ? r.nadpis.trim().slice(0, 24) : PREDVOLENE.nadpis,
     tema: TEMY.some((t) => t.hodnota === r.tema) ? r.tema : PREDVOLENE.tema,

@@ -4,7 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import type { MediaFile } from "@/lib/media-typy";
 import type { MenuData } from "@/lib/menu";
-import type { DoNahladu, StavNahladu, ZNahladu } from "@/lib/nahlad-spravy";
+import { ocistiNastavenia, type MenuNastavenia } from "@/lib/menu-nastavenia";
+import type { DoNahladu, StavNahladu, Vyber, ZNahladu } from "@/lib/nahlad-spravy";
+import { presunBlok, ucinneRozlozenie, vsetkyBloky, zmenBlok, zmenSirky } from "@/lib/rozlozenie";
 import { novyId, polozkaMenu } from "@/lib/sablony";
 import type { Slide } from "@/lib/slides/types";
 import { OREZ_NOVY, OREZ_POVODNY } from "@/lib/storage/polozka";
@@ -12,6 +14,7 @@ import type { Orientation, PlaylistItem, Rotation, Screen } from "@/lib/storage/
 import { Prepinac } from "../../prvky";
 import Ramik from "../../ramik";
 import Kniznica, { Miniatura, citatelnyNazov } from "./kniznica";
+import { PanelBlok, PanelBloky } from "./panel-blok";
 import { PanelObsah, PanelPrechod, PanelVzhlad } from "./panely";
 import "../../studio.css";
 
@@ -51,8 +54,13 @@ export default function Editor({
   const [hraj, setHraj] = useState(false);
   const [media, setMedia] = useState(mediaZoServera);
   const [menu, setMenu] = useState<MenuData | null>(null);
-  const [okno, setOkno] = useState<"" | "sled" | "polozka" | "pas">("");
+  const [okno, setOkno] = useState<"" | "sled" | "polozka" | "pas" | "blok">("");
+  /** čo klient vybral v náhľade */
+  const [cast, setCast] = useState<Vyber | null>(null);
+  const [mierka, setMierka] = useState(1);
   const it = items[vybrany] as PlaylistItem | undefined;
+  const vybranyRef = useRef(vybrany);
+  vybranyRef.current = vybrany;
 
   /* ---- zmeny a krok späť ---- */
 
@@ -98,6 +106,35 @@ export default function Editor({
     [zmen],
   );
   const zmenIt = useCallback((z: Partial<PlaylistItem>) => zmenPolozku(vybrany, z), [zmenPolozku, vybrany]);
+
+  /* ---- rozloženie z blokov ---- */
+
+  /** nastavenia menu položky a rozloženie, ktoré sa naozaj kreslí */
+  const rozloz = useCallback((p: PlaylistItem | undefined, n: Navrh, m: MenuData | null) => {
+    if (p?.kind !== "menu" || !m) return null;
+    const nastavenia = ocistiNastavenia(p.menu, screen.menuPhotos);
+    if (!nastavenia.rozlozenie) return null;
+    return { nastavenia, r: ucinneRozlozenie(nastavenia.rozlozenie, m, n.orientation, nastavenia.skryte) };
+  }, [screen.menuPhotos]);
+  const bloky = useMemo(() => rozloz(it, navrh, menu), [rozloz, it, navrh, menu]);
+  const menuRef = useRef(menu);
+  menuRef.current = menu;
+
+  const zmenMenu = useCallback((z: Partial<MenuNastavenia>) => {
+    const p = navrhRef.current.items[vybranyRef.current];
+    if (p?.kind === "menu") zmenPolozku(vybranyRef.current, { menu: { ...ocistiNastavenia(p.menu, screen.menuPhotos), ...z } });
+  }, [zmenPolozku, screen.menuPhotos]);
+
+  function odoberVybrany() {
+    const b = bloky && cast?.blok ? vsetkyBloky(bloky.r).find((x) => x.id === cast.blok) : null;
+    if (!b || !bloky) return;
+    const kluc = b.id.startsWith("kat:") ? b.id.slice(4) : /^(volby|pridavky)$/.test(b.id) ? b.id : null;
+    zmenMenu({
+      rozlozenie: { pasy: bloky.r.pasy.map((p) => ({ ...p, stlpce: p.stlpce.map((s) => ({ ...s, bloky: s.bloky.filter((x) => x.id !== b.id) })) })) },
+      ...(kluc ? { skryte: [...bloky.nastavenia.skryte, kluc] } : {}),
+    });
+    setCast(null);
+  }
 
   /* ---- ukladanie ---- */
 
@@ -170,8 +207,10 @@ export default function Editor({
       slides: slidyPodlaId,
       index: zoSuseda ?? vybrany,
       hraj,
+      vyber: cast,
+      mierka,
     }),
-    [screen, navrh, items, slidyPodlaId, vybrany, hraj, zoSuseda],
+    [screen, navrh, items, slidyPodlaId, vybrany, hraj, zoSuseda, cast, mierka],
   );
   const stavRef = useRef(stavNahladu);
   stavRef.current = stavNahladu;
@@ -187,6 +226,34 @@ export default function Editor({
       const s = e.data;
       if (s.typ === "pripraveny") posli();
       if (s.typ === "index" && stavRef.current.hraj) setVybrany(s.index);
+      if (s.typ === "klik") {
+        const v = s.vyber;
+        setCast(v);
+        if (!v) return;
+        if (v.druh === "hlavicka" || v.druh === "medium") setKarta("vzhlad");
+        else setKarta("obsah");
+        const kam = v.druh === "hlavicka" ? "hlavicka" : v.druh === "pas" ? "pas-media" : v.druh === "blok" && !v.blok ? "zapnut-bloky" : "";
+        if (kam) {
+          setTimeout(() => {
+            const el = document.getElementById(kam);
+            el?.scrollIntoView({ block: matchMedia("(max-width: 64rem)").matches ? "start" : "center" });
+            el?.classList.add("zvyraznene");
+            setTimeout(() => el?.classList.remove("zvyraznene"), 1400);
+          }, 60);
+        }
+      }
+      if (s.typ === "presun" || s.typ === "jedla" || s.typ === "sirky") {
+        const n = navrhRef.current;
+        const x = rozloz(n.items[vybranyRef.current], n, menuRef.current);
+        if (!x) return;
+        const r = s.typ === "presun" ? presunBlok(x.r, s.blok, s.ciel)
+          : s.typ === "sirky" ? zmenSirky(x.r, s.pas, s.sirky)
+          : zmenBlok(x.r, s.blok, { poradieJedal: [...s.poradie, ...(vsetkyBloky(x.r).find((b) => b.id === s.blok)?.skryteJedla ?? []).filter((y) => !s.poradie.includes(y))] });
+        if (r === x.r) return;
+        zmenMenu({ rozlozenie: r });
+        if (s.typ === "presun") { setCast({ druh: "blok", blok: s.blok }); setKarta("obsah"); }
+      }
+      if (s.typ === "klaves") klavesyRef.current[s.kluc]();
       if (s.typ === "orez") {
         const i = stavRef.current.index;
         const p = navrhRef.current.items[i];
@@ -198,7 +265,10 @@ export default function Editor({
     };
     window.addEventListener("message", prijmi);
     return () => window.removeEventListener("message", prijmi);
-  }, [posli, zmenPolozku]);
+  }, [posli, zmenPolozku, rozloz, zmenMenu]);
+
+  const klavesyRef = useRef({ uloz: () => {}, spat: () => {}, zmaz: () => {} });
+  klavesyRef.current = { uloz, spat, zmaz: odoberVybrany };
 
   const casovac = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => { if (casovac.current) clearTimeout(casovac.current); }, []);
@@ -213,6 +283,7 @@ export default function Editor({
   /* ---- sled ---- */
 
   function vyber(i: number) {
+    setCast(null);
     setHraj(false);
     setZoSuseda(null);
     setVybrany(i);
@@ -222,6 +293,7 @@ export default function Editor({
     setHraj(false);
     zmen((n) => ({ ...n, items: [...n.items, p] }));
     setVybrany(navrhRef.current.items.length - 1);
+    setCast(null);
     setKarta("obsah");
     setOkno("");
   }
@@ -248,6 +320,10 @@ export default function Editor({
     }
     // nový súbor má inú dĺžku aj pomer strán, starý strih a posun by nesedeli
     if (okno === "polozka") zmenIt({ kind: m.kind, mediaPath: m.url, orez: OREZ_NOVY });
+    if (okno === "blok" && bloky && cast?.blok) {
+      const b = vsetkyBloky(bloky.r).find((x) => x.id === cast.blok);
+      if (b) zmenMenu({ rozlozenie: zmenBlok(bloky.r, b.id, { medium: { ...b.medium, kind: m.kind, mediaPath: m.url, orez: OREZ_NOVY } }) });
+    }
     if (okno === "pas" && it?.pas) {
       zmenIt({ pas: { ...it.pas, kind: m.kind, mediaPath: m.url, orez: OREZ_NOVY } });
     }
@@ -320,7 +396,7 @@ export default function Editor({
 
       <div className="studio__plocha">
         <section className={`studio__nahlad studio__nahlad--${orientation}`} aria-label="Náhľad">
-          <Ramik key={orientation} orientacia={orientation} src="/nahlad" nazov="Náhľad TV" ramRef={ram} zivy />
+          <Ramik key={orientation} orientacia={orientation} src="/nahlad" nazov="Náhľad TV" ramRef={ram} zivy onMierka={setMierka} />
           {items.length === 0 && (
             <div className="studio__prazdno">
               <p>Táto TV zatiaľ nič neukazuje.</p>
@@ -339,9 +415,22 @@ export default function Editor({
             ))}
           </div>
           <div className="panel__telo" role="tabpanel" key={`${it?.id}-${karta}`}>
-            {karta === "obsah" && it && (
+            {karta === "obsah" && bloky && menu && cast?.druh === "blok" && vsetkyBloky(bloky.r).some((b) => b.id === cast.blok) ? (
+              <PanelBlok vyber={cast} r={bloky.r} n={bloky.nastavenia} menu={menu}
+                onVyber={setCast} onNastav={zmenMenu} onSubor={() => setOkno("blok")} />
+            ) : karta === "obsah" && it && (
               <PanelObsah it={it} sam={items.length < 2} orientacia={orientation} menu={menu}
                 menuPhotos={screen.menuPhotos} zmen={zmenIt}
+                rozlozenie={it.kind !== "menu" ? null : bloky && menu ? (
+                  <PanelBloky r={bloky.r} n={bloky.nastavenia} menu={menu} onNastav={zmenMenu}
+                    onVyber={(id) => setCast({ druh: "blok", blok: id })} />
+                ) : !it.menu?.rozlozenie && (
+                  <section id="zapnut-bloky" className="ponuka">
+                    <h3>Voľné rozloženie</h3>
+                    <p>Zapni ho a sekcie aj jedlá budeš môcť v náhľade chytiť, presunúť a každú nastaviť zvlášť. Menu sa pritom trochu preusporiada, krokom späť sa vrátiš.</p>
+                    <button type="button" className="tl tl--hlavne" disabled={!menu} onClick={() => zmenMenu({ rozlozenie: { pasy: [] } })}>Zapnúť voľné rozloženie</button>
+                  </section>
+                )}
                 slideNazov={slidyPodlaId[it.slideId]?.name}
                 onVyber={() => setOkno(it.kind === "menu" ? "pas" : "polozka")} />
             )}

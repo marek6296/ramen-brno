@@ -28,3 +28,14 @@ kým ju niekto neupraví.
   presne ako na televízore. Beží v ňom ten istý prehrávač.
 - Zvážené a zamietnuté: konfigurovateľná spoločná doska (riziko pre hlavnú TV);
   nové stĺpce v databáze (klient by musel spúšťať SQL).
+
+## Doplnok 28. 12.: voľné rozloženie
+
+Menu sa dá poskladať z blokov (kategória, nudle, prídavky, text, médium):
+pásy pod sebou → stĺpce → bloky. Žiadne pevné súradnice, aby rozloženie držalo
+aj po pridaní jedál v ChoiceQR. `lib/rozlozenie.ts` + `app/board-bloky.*`.
+
+- V náhľade klik otvorí nastavenie toho, na čo klient klikol; bloky, jedlá aj
+  šírky stĺpcov sa dajú ťahať (`app/nahlad/uchop.tsx`).
+- Nové TV majú voľné rozloženie rovno. Staré (bez `menu.rozlozenie`) ostávajú
+  na pôvodnej doske, kým si ho klient nezapne.

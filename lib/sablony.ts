@@ -25,7 +25,7 @@ export function polozkaMenu(): PlaylistItem {
     transition: "fade",
     repeats: 1,
     slideId: "",
-    menu: ocistiNastavenia(null),
+    menu: ocistiNastavenia({ rozlozenie: { pasy: [] } }),
   };
 }
 

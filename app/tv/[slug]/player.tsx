@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import BoardBloky from "@/app/board-bloky";
 import BoardSirka from "@/app/board-sirka";
 import BoardPortrait from "@/app/board-portrait";
 import SlideView from "@/app/slides/slide-view";
@@ -37,10 +38,13 @@ function MenuPlocha({
   it,
   screen,
   menu,
+  hraj,
 }: {
   it: PlaylistItem;
   screen: Screen;
   menu: MenuData;
+  /** položku je práve vidieť — inak videá v blokoch stoja */
+  hraj: boolean;
 }) {
   const kluc = JSON.stringify(it.menu ?? null);
   const n = useMemo(
@@ -48,6 +52,9 @@ function MenuPlocha({
     [kluc, screen.menuPhotos],
   );
   const data = useMemo(() => pouziNastavenia(menu, n), [menu, n]);
+  if (n.rozlozenie) {
+    return <BoardBloky menu={menu} n={n} orientacia={screen.orientation} hraj={hraj} />;
+  }
   /* Na výšku sa jedálny lístok skladá inak než na šírku — sekcie idú pod
      sebou. To isté platí, keď z obrazovky na šírku ukrojí video taký kus,
      že pre menu ostane skôr štvorec: tri stĺpce by sa tam nezmestili. */
@@ -465,7 +472,7 @@ export default function Player({
                 {maPas(it) && <Pas pas={it.pas!} hraj={vidno} />}
                 <div className="plocha__menu">
                   {menu ? (
-                    <MenuPlocha it={it} screen={screen} menu={menu} />
+                    <MenuPlocha it={it} screen={screen} menu={menu} hraj={vidno} />
                   ) : (
                     <p className="prazdne">Menu se načítá…</p>
                   )}

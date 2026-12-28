@@ -26,7 +26,7 @@ const cas = (s: number) =>
 
 /* -------------------------------------------------------- médium --- */
 
-export function Orez({ orez, onZmena }: { orez: OrezMedia; onZmena: (o: OrezMedia) => void }) {
+export function Orez({ orez, bezTahania, onZmena }: { orez: OrezMedia; bezTahania?: boolean; onZmena: (o: OrezMedia) => void }) {
   const z = (x: Partial<OrezMedia>) => onZmena({ ...orez, ...x });
   return (
     <>
@@ -54,7 +54,7 @@ export function Orez({ orez, onZmena }: { orez: OrezMedia; onZmena: (o: OrezMedi
           onZmena={(pozadie) => z({ pozadie })}
         />
       )}
-      <p className="ticho">Obraz môžeš aj chytiť a posunúť priamo v náhľade, kolieskom myši ho priblížiš.</p>
+      {!bezTahania && <p className="ticho">Obraz môžeš aj chytiť a posunúť priamo v náhľade, kolieskom myši ho priblížiš.</p>}
       <button type="button" className="tl tl--ticho" onClick={() => z({ vypln: true, zoom: 1, x: 50, y: 50 })}>
         Vycentrovať
       </button>
@@ -63,7 +63,7 @@ export function Orez({ orez, onZmena }: { orez: OrezMedia; onZmena: (o: OrezMedi
 }
 
 /** začiatok a koniec videa; dĺžku si zistí z hlavičky súboru */
-function Strih({ src, orez, onZmena }: { src: string; orez: OrezMedia; onZmena: (o: OrezMedia) => void }) {
+export function Strih({ src, orez, onZmena }: { src: string; orez: OrezMedia; onZmena: (o: OrezMedia) => void }) {
   const [dlzka, setDlzka] = useState(0);
   useEffect(() => {
     setDlzka(0);
@@ -102,7 +102,7 @@ function Strih({ src, orez, onZmena }: { src: string; orez: OrezMedia; onZmena: 
   );
 }
 
-function Subor({ kind, src, onVymen }: { kind: "image" | "video"; src: string; onVymen: () => void }) {
+export function Subor({ kind, src, onVymen }: { kind: "image" | "video"; src: string; onVymen: () => void }) {
   return (
     <div className="subor">
       <span className="subor__obraz"><Miniatura kind={kind} src={src} /></span>
@@ -164,7 +164,7 @@ function PasPanel({ it, orientacia, zmen, onVyber }: { it: PlaylistItem; orienta
   const pas = it.pas;
   const z = (x: Partial<PasMedia>) => pas && zmen({ pas: { ...pas, ...x } });
   return (
-    <section>
+    <section id="pas-media">
       <h3>Video alebo obrázok vedľa menu</h3>
       <Prepinac<"nic" | PasMedia["poloha"]>
         popis="Kde"
@@ -203,8 +203,10 @@ function PasPanel({ it, orientacia, zmen, onVyber }: { it: PlaylistItem; orienta
 /* --------------------------------------------------- karta Obsah --- */
 
 export function PanelObsah({
-  it, sam, orientacia, menu, menuPhotos, zmen, onVyber, slideNazov,
+  it, sam, orientacia, menu, menuPhotos, zmen, onVyber, slideNazov, rozlozenie,
 }: {
+  /** pri voľnom rozložení panel blokov, inak ponuka zapnúť ho */
+  rozlozenie?: React.ReactNode;
   it: PlaylistItem;
   /** jediná položka v slede — trvanie potom nič nerobí */
   sam: boolean;
@@ -256,14 +258,17 @@ export function PanelObsah({
   return (
     <>
       {chybaVideo && pasPanel}
-      <section>
-        <h3>Kategórie</h3>
-        <Kategorie n={n} menu={menu} onZmena={(menu) => zmen({ menu })} />
-      </section>
+      {rozlozenie}
+      {!n.rozlozenie && (
+        <section>
+          <h3>Kategórie</h3>
+          <Kategorie n={n} menu={menu} onZmena={(menu) => zmen({ menu })} />
+        </section>
+      )}
       <section>
         <h3>Čo ukázať</h3>
         <div className="vypinace">
-          {[...UKAZAT, ...(orientacia === "landscape" ? [{ k: "fotky" as const, popis: "Fotky jedál" }] : [])].map((u) => (
+          {[...UKAZAT.filter((u) => !n.rozlozenie || (u.k !== "volby" && u.k !== "pridavky")), ...(orientacia === "landscape" && !n.rozlozenie ? [{ k: "fotky" as const, popis: "Fotky jedál" }] : [])].map((u) => (
             <Vypinac key={u.k} popis={u.popis} zapnute={n.ukazat[u.k]}
               onZmena={(v) => zmen({ menu: { ...n, ukazat: { ...n.ukazat, [u.k]: v } } })} />
           ))}
@@ -342,7 +347,7 @@ export function PanelVzhlad({ it, menuPhotos, zmen }: { it: PlaylistItem; menuPh
         </div>
       </section>
       <section>
-        <h3>Nadpis v hlavičke</h3>
+        <h3 id="hlavicka">Nadpis v hlavičke</h3>
         <label className="prvok">
           <span className="prvok__popis">Text</span>
           <input type="text" maxLength={24} value={it.menu?.nadpis ?? n.nadpis} onChange={(e) => z({ nadpis: e.target.value })} />

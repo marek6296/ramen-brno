@@ -266,8 +266,10 @@ button.polozka-kn, .polozka-kn__plocha { cursor: pointer; }
 
 @media (max-width: 64rem) {
   .studio__plocha { grid-template-columns: 1fr; height: auto; }
-  .studio__nahlad { height: 46dvh; }
-  .studio__nahlad--landscape { height: min(46dvh, 60vw); }
+  /* náhľad ostáva na očiach, aj keď sa pod ním roluje v nastaveniach */
+  .studio__nahlad { position: sticky; top: 0.4rem; z-index: 6; flex: none; height: 40dvh; box-shadow: 0 0.6rem 1.2rem rgba(0, 0, 0, 0.5); }
+  .panel [data-pre], .panel section { scroll-margin-top: 44dvh; }
+  .studio__nahlad--landscape { height: min(40dvh, 60vw); }
   .sled-pas { order: 1; }
   .studio__plocha { display: contents; }
   .panel { order: 2; }
@@ -289,3 +291,23 @@ button.polozka-kn, .polozka-kn__plocha { cursor: pointer; }
   .sablony strong { margin: 0; align-self: end; }
   .sablony small { align-self: start; }
 }
+
+/* ------------------------------------------ voľné rozloženie --- */
+
+.zvyraznene { border-radius: 0.6rem; outline: 3px solid var(--a-oranz); outline-offset: 0.35rem; }
+.ponuka p { margin: 0 0 0.9rem; line-height: 1.5; }
+/* zmenšená mapa obrazovky: každý riadok je pás, tlačidlá stoja ako na TV */
+.bloky { display: grid; gap: 4px; margin: 0 0 1.1rem; padding: 4px; list-style: none; background: var(--a-ink); border-radius: 0.6rem; }
+.bloky li { display: flex; gap: 4px; }
+.bloky li > div { display: grid; gap: 4px; min-width: 0; }
+.bloky button { min-height: 2.75rem; min-width: 0; padding: 0.3rem 0.4rem; overflow: hidden; text-overflow: ellipsis; font: 600 0.84rem var(--a-text); color: var(--a-ink); background: var(--a-papier); border: 0; border-radius: 0.35rem; cursor: pointer; }
+.bloky button:hover { background: #ffe3d0; }
+.pridat-blok { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.pridat-blok button { min-height: 2.75rem; padding: 0.4rem 0.8rem; font: 500 0.92rem var(--a-text); color: var(--a-ink); background: var(--a-papier-2); border: 1px dashed rgba(23, 19, 15, 0.3); border-radius: 0.6rem; cursor: pointer; }
+.pridat-blok button:hover { border-color: var(--a-oranz); }
+.vybrane { display: flex; align-items: center; gap: 0.8rem; margin-bottom: 1.2rem; }
+.vybrane h3 { margin: 0; font-size: 1.25rem; }
+.jedlo-karta { padding: 1rem; background: var(--a-papier-2); border-radius: 0.8rem; }
+.panel__telo .jedlo-karta + section { margin-top: 1.3rem; }
+.smery { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin-bottom: 1rem; }
+.prvok textarea { display: block; width: 100%; padding: 0.6rem 0.8rem; font: inherit; color: var(--a-ink); background: var(--a-papier-2); border: 1px solid var(--a-linka); border-radius: var(--a-r-2); resize: vertical; }

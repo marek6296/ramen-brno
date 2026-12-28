@@ -1,0 +1,72 @@
+/* Doska z blokov. Písmo a farby jedál sú z `board-portrait.css`; tu je len
+   skladanie do pásov a stĺpcov. Jednotka `--bp-u` sa počíta až pri bloku,
+   aby sa dal zväčšiť samostatne: doska × stĺpec × blok. */
+
+.bk-telo { justify-content: flex-start; gap: calc(1.3 * var(--bp-zaklad) * var(--bp-fit, 1)); }
+.bk-pas { display: grid; flex: 1 0 auto; min-height: min-content; }
+.bk-pas + .bk-pas {
+  border-top: 0.18cqh solid var(--bp-rule);
+  padding-top: calc(1.3 * var(--bp-zaklad) * var(--bp-fit, 1));
+}
+.bk-stlpec { min-width: 0; padding: 0 1.1cqh; }
+.bk-stlpec:first-child { padding-left: 0; }
+.bk-stlpec:last-child { padding-right: 0; }
+.bk-stlpec + .bk-stlpec { border-left: 0.14cqh solid var(--bp-linka); }
+/* výška `min-content` = koľko obsah naozaj potrebuje; meria ju `prisposob` */
+.bk-stlpec__obsah { display: flex; flex-direction: column; min-height: 100%; gap: calc(1.3 * var(--bp-zaklad) * var(--bp-fit, 1)); }
+
+.bk-meram .bk-stlpec__obsah { min-height: 0; }
+
+.bk-blok {
+  --bp-u: calc(var(--bp-zaklad) * var(--bp-fit, 1) * var(--bk-stlpec, 1) * var(--bk-blok, 1));
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: calc(1 * var(--bp-u));
+  min-width: 0;
+}
+/* najdlhšia kategória sa rozprestrie, nech dole neostane prázdny pás */
+.bk-blok--kat:only-child { flex: 1 0 auto; }
+/* nudle a prídavky pod jedlami sa držia spodku stĺpca */
+.bk-blok--kat + .bk-blok--volby, .bk-blok--kat + .bk-blok--pridavky { margin-top: auto; }
+.bk-blok--ram { padding: calc(1 * var(--bp-u)); border: 0.18cqh solid var(--bp-rule); }
+.bk-blok--vypln { padding: calc(1 * var(--bp-u)); background: rgba(var(--bp-accent-rgb), 0.13); border-radius: 0.6cqh; }
+
+.bk-mriezka { flex: 1 0 auto; display: grid; grid-auto-flow: column; align-content: start; row-gap: calc(1.4 * var(--bp-u)); }
+.bk-mriezka--rozpre { align-content: space-between; }
+.bk-slot { min-width: 0; padding-right: calc(1.6 * var(--bp-u)); }
+.bk-slot--dalsi { padding: 0 calc(1.6 * var(--bp-u)); border-left: 0.12cqh solid var(--bp-linka); }
+.bk-slot--posledny { padding-right: 0; }
+.bk-jedlo { align-content: start; }
+.bk-jedlo > .bk-cz, .bk-jedlo > .bk-en, .bk-jedlo > .bk-detaily { grid-column: 1 / -1; min-width: 0; }
+.bk-jedlo--top { outline: 0.2cqh solid var(--bp-accent-deep); outline-offset: calc(0.5 * var(--bp-u)); background: rgba(var(--bp-accent-rgb), 0.12); }
+/* popisy sa nikdy neskracujú, radšej sa zmenší písmo */
+.bk-doska .bp-popis, .bk-doska .bp-popis-en { display: block; -webkit-line-clamp: none; overflow: visible; }
+.bk-doska .bp-nazov { overflow-wrap: anywhere; }
+
+.bk-detaily { display: flex; flex-wrap: wrap; align-items: center; gap: calc(0.4 * var(--bp-u)) calc(1 * var(--bp-u)); margin-top: calc(0.35 * var(--bp-u)); }
+.bk-detaily .bp-stitky, .bk-detaily .bp-stitky--alg { margin-top: 0; }
+.bk-doska .bp-stitok { white-space: normal; }
+.bk-doska .bp-nadpis h2 { white-space: normal; line-height: 1.15; }
+
+.bk-blok--stred .bp-nadpis { justify-content: center; text-align: center; }
+.bk-blok--vpravo .bp-nadpis { justify-content: flex-end; text-align: right; }
+.bk-blok--stred .bk-text { text-align: center; }
+.bk-blok--vpravo .bk-text { text-align: right; }
+.bk-text h2 { font: 700 calc(2.6 * var(--bp-u) * var(--bp-k-nadpisy, 1)) / 1.15 "Roboto Condensed", Roboto, Arial, sans-serif; }
+.bk-text p { font-size: calc(1.7 * var(--bp-u) * var(--bp-k-popisy, 1)); line-height: 1.35; white-space: pre-line; overflow-wrap: anywhere; }
+.bk-text h2 + p { margin-top: calc(0.4 * var(--bp-u)); }
+
+.bk-medium { position: relative; overflow: hidden; }
+.bk-medium > .pas-media { position: absolute; inset: 0; }
+/* nápoveda patrí len do editora, na TV sa prázdny blok neukáže */
+.bk-napoveda { display: none; }
+.nahlad-editor .bk-napoveda { display: grid; place-items: center; height: 100%; min-height: 3cqh; opacity: 0.55; border: 0.15cqh dashed currentColor; font-size: 1.5cqh; }
+
+/* Na šírku je každý riadok hlavičky ukradnutý jedlám: logo a text idú vedľa
+   seba, tak ako na hlavnej TV. */
+.bk-doska--sirka .bp-hlavicka { padding-block: 0.5cqh; }
+.bk-doska--sirka .bp-znacka, .bk-doska--sirka .bp-vpravo { flex-direction: row; align-items: center; gap: 1.6cqh; }
+.bk-doska--sirka .bp-nazov-menu { font-size: calc(3.8cqh * var(--bp-k-hlavicka, 1)); line-height: 1; }
+.bk-doska--sirka .bp-podnadpis { font-size: 1.1cqh; }
+.bk-doska--sirka .bp-hodiny { font-size: calc(2.4cqh * var(--bp-k-hlavicka, 1)); }
