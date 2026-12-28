@@ -43,7 +43,7 @@ const KANA: [RegExp, string][] = [
   [/nápoj|napoj|drink/i, "飲み物"],
   [/alkohol|pivo|víno|vino|beer|wine/i, "酒"],
 ];
-const kanaFor = (name: string) =>
+export const kanaFor = (name: string) =>
   KANA.find(([re]) => re.test(name))?.[1] ?? null;
 
 /* ---------- pomocné ---------- */
@@ -80,7 +80,7 @@ const bp = (cls: string) =>
     .map((c) => `bp-${c}`)
     .join(" ");
 
-function Stitky({ labels }: { labels: Label[] }) {
+export function Stitky({ labels }: { labels: Label[] }) {
   const seen = new Set<string>();
   const out: { cls: string; cz: string; en?: string }[] = [];
   for (const l of [...labels].sort((a, b) => {
@@ -118,7 +118,7 @@ function Stitky({ labels }: { labels: Label[] }) {
  * Popis ako zoznam ingrediencií. Každý kus je vlastný inline-block, takže sa
  * NIKDY nezlomí vnútri ("čajové vejce" ostane pokope) a riadok končí čiarkou.
  */
-function Zlozky({ parts, className }: { parts: string[]; className: string }) {
+export function Zlozky({ parts, className }: { parts: string[]; className: string }) {
   if (!parts.length) return null;
   return (
     <p className={className}>
@@ -175,7 +175,7 @@ function Jedlo({ d, currency }: { d: Dish; currency: string }) {
  * aj na nepovinné doplnky (PŘÍDAVKY). Názvy idú z ChoiceQR.
  * Položky za 0 Kč sa zobrazujú tiež — pri povinnej voľbe je práve tá základná.
  */
-function BoxVolieb({
+export function BoxVolieb({
   title,
   titleEn,
   groups,
@@ -489,6 +489,36 @@ function rozdelKategorie(left: Group[], right: Group[]) {
   return { velke, drobne };
 }
 
+/** hlavička dosky; spoločná s doskou z blokov (`board-bloky.tsx`) */
+export function Hlavicka({ data, n }: { data: MenuData; n: MenuNastavenia }) {
+  if (!n.ukazat.hlavicka) return null;
+  return (
+      <header className="bp-hlavicka" data-hlavicka="">
+        <div className="bp-znacka">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img className="bp-logo" src="/logo.png" alt="Ramen Brno" />
+          <span className="bp-znacka__text">
+            <span className="bp-kana">ラーメン</span>
+            <span className="bp-podnadpis">Václavská · Brno</span>
+          </span>
+        </div>
+        <span className="bp-nazov-menu">
+          {n.nadpis}
+          {n.nadpis === "MENU" && <span className="bp-kana"> メニュー</span>}
+        </span>
+        <div className="bp-vpravo">
+          {/* klient nechce v hlavičke signalizáciu otvorené/zavreté — len hodiny */}
+          {n.ukazat.hodiny && data.workTime && (
+            <span className="bp-otvaracka">
+              {data.workTime.from.slice(0, 5)}–{data.workTime.till.slice(0, 5)}
+            </span>
+          )}
+          {n.ukazat.hodiny && <Hodiny />}
+        </div>
+      </header>
+  );
+}
+
 /* ---------- doska ---------- */
 
 export default function BoardPortrait({
@@ -563,31 +593,7 @@ export default function BoardPortrait({
         <div className="bp-doska__pozadie" style={{ backgroundImage: `url(${bg})` }} />
       )}
 
-      {n.ukazat.hlavicka && (
-      <header className="bp-hlavicka">
-        <div className="bp-znacka">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img className="bp-logo" src="/logo.png" alt="Ramen Brno" />
-          <span className="bp-znacka__text">
-            <span className="bp-kana">ラーメン</span>
-            <span className="bp-podnadpis">Václavská · Brno</span>
-          </span>
-        </div>
-        <span className="bp-nazov-menu">
-          {n.nadpis}
-          {n.nadpis === "MENU" && <span className="bp-kana"> メニュー</span>}
-        </span>
-        <div className="bp-vpravo">
-          {/* klient nechce v hlavičke signalizáciu otvorené/zavreté — len hodiny */}
-          {n.ukazat.hodiny && data.workTime && (
-            <span className="bp-otvaracka">
-              {data.workTime.from.slice(0, 5)}–{data.workTime.till.slice(0, 5)}
-            </span>
-          )}
-          {n.ukazat.hodiny && <Hodiny />}
-        </div>
-      </header>
-      )}
+      <Hlavicka data={data} n={n} />
 
       <main className="bp-telo" ref={teloRef}>
         {riadky.map((gs) =>

@@ -34,6 +34,8 @@ export default async function NahladPage({
         slides: Object.fromEntries(slidy.map((s) => [s.id, s])),
         index: 0,
         hraj: false,
+        vyber: null,
+        mierka: 1,
       }}
     />
   );

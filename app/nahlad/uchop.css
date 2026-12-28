@@ -1,0 +1,19 @@
+/* Rámčeky a úchyty nad náhľadom. `--px` je jeden bod na obrazovke klienta:
+   rámik je zmenšený, bez toho by boli čiary na mobile neviditeľné. */
+.uchop { position: fixed; inset: 0; z-index: 50; pointer-events: none; font-family: "Instrument Sans", Roboto, system-ui, sans-serif; }
+.uchop > * { position: absolute; box-sizing: border-box; }
+.uchop__ram { border-radius: calc(4 * var(--px)); }
+.uchop__ram--nad { outline: calc(1.5 * var(--px)) solid rgba(226, 97, 26, 0.55); }
+.uchop__ram--vyber { outline: calc(2.5 * var(--px)) solid #e2611a; outline-offset: calc(1 * var(--px)); }
+.uchop__ciara { background: #e2611a; border-radius: calc(2 * var(--px)); }
+.uchop__delic { width: calc(16 * var(--px)); margin-left: calc(-8 * var(--px)); pointer-events: auto; cursor: col-resize; touch-action: none; }
+.uchop__delic::after { content: ""; position: absolute; left: 50%; top: 50%; width: calc(5 * var(--px)); height: calc(30 * var(--px)); transform: translate(-50%, -50%); background: #e2611a; border: calc(1 * var(--px)) solid #fff; border-radius: calc(3 * var(--px)); opacity: 0.75; }
+.uchop__delic:hover::after { opacity: 1; height: calc(46 * var(--px)); }
+.uchop__uchyt { display: grid; place-items: center; width: calc(38 * var(--px)); height: calc(22 * var(--px)); transform: translate(-50%, -50%) rotate(0deg); color: #fff; background: #e2611a; border-radius: calc(6 * var(--px)); font-size: calc(15 * var(--px)); line-height: 1; pointer-events: auto; cursor: grab; touch-action: none; }
+.uchop__duch { padding: calc(7 * var(--px)) calc(12 * var(--px)); transform: translate(calc(12 * var(--px)), calc(12 * var(--px))); color: #fff; background: #141210; border-radius: calc(7 * var(--px)); font-size: calc(14 * var(--px)); font-weight: 600; white-space: nowrap; }
+
+/* v editore sa doska nehýbe — drift proti vypáleniu by uhýbal spod myši */
+.nahlad-editor .bp-doska, .nahlad-editor .bp-telo, .nahlad-editor .bs-board, .nahlad-editor .bs-col { animation: none; }
+.nahlad-editor [data-blok], .nahlad-editor [data-hlavicka] { cursor: pointer; }
+.nahlad-editor [data-jedlo], .nahlad-editor .bp-nadpis { cursor: grab; touch-action: none; }
+.nahlad-editor { user-select: none; -webkit-user-select: none; }

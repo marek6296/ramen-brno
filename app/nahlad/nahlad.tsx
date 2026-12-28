@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Player from "@/app/tv/[slug]/player";
 import { OREZ_POVODNY } from "@/lib/storage/polozka";
+import Uchop from "./uchop";
+import "./uchop.css";
 import type { DoNahladu, StavNahladu, ZNahladu } from "@/lib/nahlad-spravy";
 
 const posli = (s: ZNahladu) => window.parent.postMessage(s, window.location.origin);
@@ -42,7 +44,7 @@ export default function Nahlad({ pociatok }: { pociatok?: StavNahladu }) {
       const s = stavRef.current;
       const it = s?.screen.items[s.index];
       const el = plocha?.querySelector<HTMLImageElement | HTMLVideoElement>("img, video");
-      if (!plocha || !s || !it || !el || s.hraj) return null;
+      if (!plocha || !s || !it || !el || s.hraj || plocha.closest("[data-blok]")) return null;
       const kde = plocha.dataset.medium as "polozka" | "pas";
       const orez = (kde === "pas" ? it.pas?.orez : it.orez) ?? OREZ_POVODNY;
       return { plocha, el, kde, orez };
@@ -108,6 +110,7 @@ export default function Nahlad({ pociatok }: { pociatok?: StavNahladu }) {
         initialSlides={stav.slides}
         nahlad={{ index: stav.index, hraj: stav.hraj, onIndex }}
       />
+      {editor && !stav.hraj && <Uchop vyber={stav.vyber} mierka={stav.mierka} posli={posli} />}
     </div>
   );
 }

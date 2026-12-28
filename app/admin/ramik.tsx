@@ -14,6 +14,7 @@ export default function Ramik({
   nazov,
   ramRef,
   zivy = false,
+  onMierka,
 }: {
   orientacia: Orientation;
   src: string;
@@ -21,10 +22,13 @@ export default function Ramik({
   ramRef?: React.Ref<HTMLIFrameElement>;
   /** true = dá sa doň siahať (editor); inak je to len obrázok */
   zivy?: boolean;
+  onMierka?: (m: number) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [mierka, setMierka] = useState(0);
   const [w, h] = orientacia === "portrait" ? [1080, 1920] : [1920, 1080];
+
+  useEffect(() => onMierka?.(mierka), [mierka, onMierka]);
 
   useEffect(() => {
     const el = box.current;
